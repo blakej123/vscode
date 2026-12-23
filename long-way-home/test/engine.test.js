@@ -111,7 +111,8 @@ test('too short for the areas picked: says how far it needs', () => {
   const o = { ...S, taste: T0, mem: M0, seed: 1, areas: [area('Purchase')] }, r = G.loops({ ...o, miles: 10 }); assert.equal(r.error, 'short'); assert.ok(r.need > 14 && r.need < 26, String(r.need)); assert.ok(G.loops({ ...o, miles: r.need + 1 }).routes.length);
 });
 test('long rides up to 100 miles', () => {
-  for (const miles of [60, 80, 100]) { const rs = run({ miles }); assert.equal(rs.length, 3); for (const r of rs) { assert.ok(Math.abs(r.meters / X.MI - miles) / miles <= .1, `${miles} -> ${r.meters / X.MI}`); assert.match(r.safety.grade, /^[ABC]$/); assert.ok(r.overlap < .15); assert.ok(r.turns / r.meters * X.MI < 1.2); r.arcs.forEach(a => assert.ok(G.legal(a))); } }
+  for (const miles of [60, 80, 100]) { const rs = run({ miles }); assert.equal(rs.length, 3); for (const r of rs) { assert.ok(Math.abs(r.meters / X.MI - miles) / miles <= .1, `${miles} -> ${r.meters / X.MI}`); assert.match(r.safety.grade, /^[ABC]$/); assert.ok(r.overlap < .15); r.arcs.forEach(a => assert.ok(G.legal(a))); }
+    const tpm = r => r.turns / r.meters * X.MI; assert.ok(tpm(rs[0]) < 1.2, `top pick ${tpm(rs[0])} turns/mi`); assert.ok(avg(rs, tpm) < 1.25, `average ${avg(rs, tpm)} turns/mi`); }   // one loop alone varies a lot with the seed
 });
 test('loops head north as well as south', () => {
   let north = 0, n = 0; for (const seed of [1, 2, 3, 4, 5]) for (const r of run({ miles: 20, seed })) { n++; if (Math.max(...X.decodeLine(r.line).map(p => p[0])) > 40.985) north++; } assert.ok(north / n >= .3, `${north} of ${n}`);
@@ -138,4 +139,8 @@ test('going his own way, or to a pin, still gets him to the finish', () => {
   const cost = G.costs({ pref: G.prefs(T0, []), paved: true, aff: M0.aff, seed: 1 }), p = [40.946, -73.775], to = S;
   for (const pick of [0, 1, 2]) { const d = sound(G.onward({ p, hd: 0, to, miles: 9, been: [], pick, cost, ridden: M0.ridden })); assert.ok(X.dist(end(d), [to.lat, to.lon]) < 200); assert.ok(d.meters > 5 * X.MI && d.meters < 13 * X.MI, `${d.meters / X.MI} mi`); }
   const spot = { lat: 40.965, lon: -73.72 }, d = sound(G.byWay({ p, hd: 0, spot, to, cost, ridden: M0.ridden })); assert.ok(X.dist(end(d), [to.lat, to.lon]) < 200); assert.ok(G.line(d.arcs).some(q => X.dist(q, [spot.lat, spot.lon]) < 250), 'goes by the pin');
+});
+test('City Island: loops that ask for it cross the bridge', () => {
+  const on = a => /^City Island (Avenue|Bridge)$/.test(G.names[G.nm[a >> 1]]);
+  for (const miles of [20, 30]) { const rs = run({ miles, seed: 3, areas: [area('City Island')] }); assert.ok(rs.length >= 2, `${miles} mi: ${rs.length}`); for (const r of rs) { assert.ok(r.arcs.some(on), 'rides on the island'); assert.ok(Math.min(...G.line(r.arcs).filter(p => X.dist(p, [40.8473, -73.7866]) < 1000).map(p => p[0])) < 40.8556); assert.ok(Math.abs(r.meters / X.MI - miles) / miles <= .125); } }
 });

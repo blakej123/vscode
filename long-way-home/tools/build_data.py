@@ -76,6 +76,8 @@ print("areas done")
 R = {"primary": 5, "secondary": 4, "tertiary": 3, "unclassified": 2, "residential": 1, "living_street": 1, "cycleway": 0,
      "path": 0, "footway": 0, "track": 0, "pedestrian": 0, "service": 2}
 BIKEY = {"bicycle", "vehicle"}
+# The source marks these public roads closed to everyone, which cuts off the whole island. They are open and rideable.
+OPEN = re.compile(r"^City Island (Avenue|Road|Bridge)$")
 def access(x):
     """(rideable, oneway, explicitly_bike)"""
     deny_all = deny_bike = yes = private = False; ow = 0
@@ -85,7 +87,7 @@ def access(x):
         if t == "denied" and w.get("vehicle"): continue       # a truck limit (low bridge, weight), not a closure: bikes go through
         if t == "denied":
             if h and (not m or m & BIKEY): ow = 1 if h == "backward" else -1
-            elif not h and not m: deny_all = True
+            elif not h and not m: deny_all = not OPEN.match(name(x))
             elif not h and m & BIKEY: deny_bike = True
         elif "bicycle" in m and not h: yes = True
         if u and t == "allowed" and not m: private = True

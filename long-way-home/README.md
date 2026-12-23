@@ -26,7 +26,7 @@ Open http://localhost:8000. Live GPS on a phone needs HTTPS, so host the folder 
 
 **Learning.** Each ride is scored on seven traits (quiet, water, green, car-free, climbing, flow, new roads). Star ratings and tags update a small Bayesian regression, and the result changes both how loops are routed and how they are ranked. Roads can also be marked as a favorite or one to avoid: tap the heart on the map, then a road (stored as `love` and `avoid`).
 
-**Coverage.** Westchester and Putnam, Fairfield County out to Westport and Danbury, and the Bronx. Beyond the original core area, dead-end streets are left out to keep the download small.
+**Coverage.** Westchester and Putnam, Fairfield County out to Westport and Danbury, and the Bronx. City Island is included by hand, because the source marks its one main road closed (`OPEN` in the builder). Beyond the original core area, dead-end streets are left out to keep the download small.
 
 **Finding loops.** Each search leans toward one side of town and the three suggestions head different ways; the lean fades as ratings come in. A turn costs about as much as riding an extra quarter mile, so loops stay on one road when they can. When areas are picked, every loop must touch each one, or the app says how many miles that needs.
 

@@ -436,7 +436,8 @@ GP.spots = function (paved) {
   return this[key] = o;
 };
 /* a town or neighbourhood he can ask for: its pleasant junctions, best first, and which nodes count as being there */
-GP.zone = function (a, r = 1300) {
+const CITY_ISLAND = [40.8473, -73.7866];
+GP.zone = function (a, r = dist([a.lat, a.lon], CITY_ISLAND) < 300 ? 1000 : 1300) {   // tighter there, so the mainland end of the bridge doesn't count
   const key = a.lat.toFixed(4) + a.lon.toFixed(4); this.zones = this.zones || new Map(); if (this.zones.has(key)) return this.zones.get(key);
   const c = [a.lat, a.lon], has = new Uint8Array(this.N), all = []; for (const n of new Set(this.near(this.ngrid, a.lat, a.lon, Math.ceil(r / 200)))) { const d = dist(c, this.raw.nodes[n]); if (d > r) continue; has[n] = 1; if (this.deg[n] < 3) continue; let s = -d / r * .8, w = 0; for (let i = this.head[n]; i < this.head[n + 1]; i++) { const e = this.adj[i] >> 1; s -= this.risk[e] * .35; w++; if (this.cls[e] === 3 || this.cls[e] === 2) s += .1; } all.push([s, n]); }
   const z = all.length < 5 ? null : { has, nodes: all.sort((p, q) => q[0] - p[0]).slice(0, 14).map(p => p[1]) }; this.zones.set(key, z); return z;
