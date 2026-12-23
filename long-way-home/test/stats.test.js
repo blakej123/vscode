@@ -117,3 +117,28 @@ test('sun times match published values for New York', () => {
 test('words', () => {
   A.equal(S.fmt.miles(20000), '12.4 mi'); A.equal(S.fmt.duration(65 * 6e4), '1h 05m'); A.equal(S.fmt.duration(59.6 * 6e4), '1h 00m'); A.equal(S.fmt.clock(3725000), '1:02:05'); A.equal(S.fmt.clock(65000), '1:05'); A.equal(S.fmt.date(NOW, NOW), 'Today'); A.equal(S.fmt.date(NOW - D, NOW), 'Yesterday'); A.equal(S.fmt.date(at(2026, 6, 13), NOW), 'Saturday'); A.equal(S.fmt.date(at(2025, 6, 13), NOW), 'Jun 13, 2025'); A.equal(S.fmt.ordinal(12), '12th'); A.equal(S.fmt.time(at(2026, 1, 1, 0)), '12:00 am');
 });
+
+test('period: buckets add up, comparison stops at the same point, running total', () => {
+  const rs = [ride(at(2026, 6, 1), 5), ride(at(2026, 6, 15), 10), ride(at(2026, 6, 16), 3, { movingMs: null }), ride(at(2026, 5, 10), 8), ride(at(2026, 5, 30), 20), ride(at(2025, 6, 3), 7)], p = S.period(rs, 'month', NOW, NOW);
+  near(p.miles, 18, .001); A.equal(p.rides, 3); A.equal(p.days, 3); A.equal(p.buckets.length, 30); near(p.buckets.reduce((t, b) => t + b.miles, 0), 18, .001); near(p.mph, 11, .01, 'untimed ride left out of speed');
+  near(p.prev.miles, 28, .001); near(p.prev.soFar.miles, 8, .001); A.equal(p.run.length, 17); near(p.run[16], 18, .001); near(p.run[0], 5, .001); A.equal(p.prev.run.length, 31); A.ok(p.hasPrev && !p.hasNext && p.isNow); near(p.onPace, 18 + 18 / 16.75 * 13.25, .01);
+  const m = S.period(rs, 'month', at(2026, 5, 3), NOW); near(m.miles, 28, .001); near(m.prev.soFar.miles, 0, .001); A.ok(m.hasNext && !m.isNow); A.equal(m.run.length, 31); A.equal(m.onPace, undefined);
+  const y = S.period(rs, 'year', NOW, NOW); A.equal(y.buckets.length, 12); near(y.miles, 46, .001); near(y.buckets[4].miles, 28, .001); near(y.prev.miles, 7, .001); near(y.prev.soFar.miles, 7, .001);
+  const w = S.period(rs, 'week', NOW, NOW); A.equal(w.buckets.length, 7); near(w.miles, 13, .001); A.equal(w.run.length, 3);
+  const all = S.period(rs, 'all', 0, NOW); near(all.miles, 53, .001); A.equal(all.unit, 'month'); A.equal(all.buckets.length, 13); near(all.run[all.run.length - 1], 53, .001); A.equal(S.period([ride(at(2022, 1, 5), 4)], 'all', 0, NOW).unit, 'year');
+  const e = S.period([], 'all', 0, NOW); A.equal(e.miles, 0); A.equal(e.longest, null);
+});
+test('history has every week, newest first, with a running total', () => {
+  const rs = [ride(at(2025, 12, 30), 4), ride(at(2026, 1, 20), 6), ride(at(2026, 1, 21), 1)], h = S.history(rs, 'week', at(2026, 2, 3)); A.deepEqual(h.map(x => Math.round(x.miles)), [0, 0, 7, 0, 0, 4]); near(h[0].sum, 11, .001); near(h[5].sum, 4, .001); A.ok(h[0].now && !h[1].now);
+  A.equal(S.history(rs, 'month', at(2026, 2, 3)).length, 3); A.equal(S.history(rs, 'year', at(2026, 2, 3)).length, 2); A.deepEqual(S.history([], 'week', NOW), []);
+  for (const x of S.history([ride(at(2025, 1, 1), 1)], 'week', NOW)) A.equal(new Date(x.start).getHours(), 0);
+});
+test('lifetime: Eddington number, day streak, splits by habit', () => {
+  const rs = [6, 5, 5, 4, 4, 2].map((m, i) => ride(at(2026, 6, 10 + i), m)), l = S.lifetime(rs, NOW); A.deepEqual(l.eddington, { n: 4, more: 2 }); A.equal(l.dayStreak, 6); A.equal(l.days, 6); A.equal(l.weeks, 2); near(l.perWeek, 13, .001);
+  A.deepEqual(S.lifetime([ride(at(2026, 6, 10, 8), 3), ride(at(2026, 6, 10, 18), 3)], NOW).eddington, { n: 1, more: 1 }, 'two rides in a day count as one day');
+  for (const k of ['weekday', 'clock', 'lengths', 'ratings']) A.equal(l[k].reduce((t, x) => t + x.rides, 0), 6, k); A.equal(l.weekday[2].rides, 1); A.equal(l.clock[1].rides, 6);
+  const e = S.lifetime([], NOW); A.equal(e.first, null); A.equal(e.eddington.n, 0); A.equal(e.perWeek, 0);
+});
+test('record book', () => {
+  const b = S.recordBook([ride(at(2026, 5, 5), 12, { maxMph: 24 }), ride(at(2026, 6, 2, 8), 7), ride(at(2026, 6, 2, 15), 8), ride(at(2026, 6, 4), 2)], NOW); near(b.day.miles, 15, .001); near(b.week.miles, 17, .001); A.equal(b.weekRides.rides, 3); near(b.month.miles, 17, .001); A.equal(b.top.v, 24); near(b.time.v, 12 / 11 * H, 1); A.equal(S.recordBook([], NOW).week, null);
+});

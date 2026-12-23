@@ -82,6 +82,59 @@ function records(rides) {
   const splits = {}; for (const mi of [5, 10, 20]) { let b = null; for (const r of rs) if (r.t && r.meters >= mi * MI * .98) { const s = fastest(r, mi * MI); if (s && (!b || s < b.seconds)) b = pick(r, { seconds: s, mph: mi / (s / 3600) }); } splits[mi] = b; }
   return { longest: pick(l, l && { miles: l.meters / MI }), climb: pick(c, c && { feet: c.up * FT }), fastest: pick(f, f && { mph: mphOf(f) }), biggestWeek: by([...wk.values()], w => w.miles), splits };
 }
+/* ---------- the numbers page: any week, month or year, and everything since the first ride ---------- */
+const okPace = r => mphOf(r) > 3 && mphOf(r) < 35;
+function roll(rs) {                               // everything worth knowing about a set of rides
+  const timed = rs.filter(okPace), l = by(rs, r => r.meters), rated = rs.filter(r => r.rating), ms = timed.reduce((t, r) => t + msOf(r), 0), of = k => rs.reduce((t, r) => t + (r.feat ? (r.feat[k] || 0) * r.meters : 0), 0) / MI, t = total(rs);
+  return { ...t, days: new Set(rs.map(r => dayNo(r.date))).size, perRide: rs.length ? t.miles / rs.length : 0, longest: l && { id: l.id, name: l.name, miles: l.meters / MI }, mph: ms ? timed.reduce((q, r) => q + r.meters, 0) / MI / (ms / 36e5) : 0,
+    maxMph: Math.max(0, ...rs.map(r => r.maxMph || 0)), stars: rated.length ? rated.reduce((q, r) => q + r.rating, 0) / rated.length : 0, path: of('path'), water: of('water'), green: of('green') };
+}
+function span(kind, ms, off = 0) {
+  const d = new Date(ms), y = d.getFullYear(), m = d.getMonth(), at = (...a) => new Date(...a).getTime();
+  return kind === 'week' ? { start: weekStart(ms, off), end: weekStart(ms, off + 1) } : kind === 'month' ? { start: at(y, m + off, 1), end: at(y, m + off + 1, 1) } : { start: at(y + off, 0, 1), end: at(y + off + 1, 0, 1) };
+}
+const nextDay = ms => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); };
+function runUp(rs, start, end) {                  // running total of miles at the end of each day
+  const q = [...rs].sort((a, b) => a.date - b.date), o = []; let i = 0, m = 0; for (let d = start; d < end; d = nextDay(d)) { const e = nextDay(d); while (i < q.length && q[i].date < e) m += q[i++].meters / MI; o.push(m); } return o;
+}
+function period(rides, kind, at, now = Date.now()) {
+  const rs = valid(rides, now), first = rs.reduce((a, r) => Math.min(a, r.date), now), pick = (a, b) => rs.filter(r => r.date >= a && r.date < b), all = kind === 'all';
+  const sp = all ? { start: dayStart(first), end: nextDay(Math.max(now, ...rs.map(r => r.date))) } : span(kind, at), isNow = all || now >= sp.start && now < sp.end, inside = pick(sp.start, sp.end), buckets = [];
+  let unit = kind === 'year' ? 'month' : 'day'; if (all) { const a = new Date(first), b = new Date(now); unit = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() < 24 ? 'month' : 'year'; }
+  for (let s = unit === 'day' ? sp.start : span(unit, sp.start).start; s < sp.end;) { const e = unit === 'day' ? nextDay(s) : span(unit, s).end; buckets.push({ start: s, end: e, now: now >= s && now < e, ...roll(pick(s, e)) }); s = e; }
+  const o = { kind, unit, ...sp, isNow, ...roll(inside), rideIds: inside.map(r => r.id), buckets, run: runUp(inside, sp.start, isNow ? Math.min(sp.end, nextDay(now)) : sp.end), hasPrev: !all && first < sp.start, hasNext: !all && now >= sp.end };
+  if (!all) {
+    const b = span(kind, sp.start, -1), before = pick(b.start, b.end), cut = isNow ? Math.min(b.end, b.start + now - sp.start) : b.end;
+    o.prev = { ...b, ...roll(before), soFar: roll(before.filter(r => r.date <= cut)), run: runUp(before, b.start, b.end) };
+    const from = Math.max(sp.start, dayStart(first)), gone = (now - from) / DAY; if (isNow && kind !== 'week' && gone >= (kind === 'year' ? 28 : 7) && inside.length > 1) o.onPace = o.miles + o.miles / gone * (sp.end - now) / DAY;
+  }
+  return o;
+}
+/* one row per week, month or year since the first ride, newest first, with the running total */
+function history(rides, kind, now = Date.now()) {
+  const rs = valid(rides, now); if (!rs.length) return []; const o = [], m = new Map(); let sum = 0; for (const r of rs) { const k = span(kind, r.date).start; m.has(k) ? m.get(k).push(r) : m.set(k, [r]); }
+  const last = Math.max(now, ...rs.map(r => r.date)); for (let s = Math.min(...m.keys()); s <= last;) { const e = span(kind, s).end, t = roll(m.get(s) || []); sum += t.miles; o.push({ start: s, end: e, now: now >= s && now < e, ...t, sum }); s = e; }
+  return o.reverse();
+}
+/* Eddington number: the most E for which he has ridden E miles or more on E different days */
+function eddington(days) { const d = [...days].sort((a, b) => b - a); let e = 0; while (e < d.length && d[e] >= e + 1) e++; return { n: e, more: e + 1 - d.filter(v => v >= e + 1).length }; }
+function lifetime(rides, now = Date.now()) {
+  const rs = valid(rides, now), t = roll(rs), day = new Map(); for (const r of rs) day.set(dayNo(r.date), (day.get(dayNo(r.date)) || 0) + r.meters / MI);
+  const cut = (labels, f) => labels.map((label, i) => { const q = rs.filter(r => f(r) === i); return { label, rides: q.length, miles: total(q).miles, mph: roll(q).mph }; }), below = (v, a) => { const i = a.findIndex(x => v < x); return i < 0 ? a.length : i; };
+  const nos = [...day.keys()].sort((a, b) => a - b); let run = 0, best = 0; nos.forEach((d, i) => { run = i && nos[i - 1] === d - 1 ? run + 1 : 1; best = Math.max(best, run); });
+  const first = rs.length ? Math.min(...rs.map(r => r.date)) : null, weeks = first === null ? 0 : weekNo(now) - weekNo(first) + 1;
+  return { ...t, first, weeks, perWeek: weeks > 0 ? t.miles / weeks : 0, streak: streaks(rs, now), dayStreak: best, eddington: eddington(day.values()), days: day.size, byDay: day,
+    weekday: cut(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], r => (new Date(r.date).getDay() + 6) % 7),
+    clock: cut(['Before 8 am', '8 to 11 am', '11 am to 2 pm', '2 to 5 pm', 'After 5 pm'], r => below(new Date(r.date).getHours(), [8, 11, 14, 17])),
+    lengths: cut(['Under 5 mi', '5 to 10 mi', '10 to 15 mi', '15 to 25 mi', '25 mi and up'], r => below(r.meters / MI, [5, 10, 15, 25])),
+    ratings: cut(['1 star', '2 stars', '3 stars', '4 stars', '5 stars'], r => r.rating - 1) };
+}
+/* the record book, beyond the four headline bests */
+function recordBook(rides, now = Date.now()) {
+  const rs = valid(rides, now), r = records(rs), pick = (q, v) => q && { id: q.id, date: q.date, v }, long = by(rs.filter(okPace), msOf), top = by(rs.filter(q => q.maxMph), q => q.maxMph), wk = history(rs, 'week', now), mo = history(rs, 'month', now), day = new Map();
+  for (const q of rs) { const k = dayStart(q.date), d = day.get(k) || { start: k, miles: 0, rides: 0 }; d.miles += q.meters / MI; d.rides++; day.set(k, d); }
+  return { ...r, time: pick(long, long && msOf(long)), top: pick(top, top && top.maxMph), day: by([...day.values()], d => d.miles), week: by(wk, w => w.miles), month: by(mo, m => m.miles), weekClimb: by(wk.filter(w => w.climbFt > 0), w => w.climbFt), weekRides: by(wk, w => w.rides) };
+}
 /* Time = 5 min a mile on the flat (12 mph) + about 1.1 min per 100 ft climbed, scaled by how he actually rides.
    With no rides that's ~11 mph over local terrain. Odd rides are down-weighted, recent ones count more. */
 const guess = (m, up) => m / MI * 5 + (up || 0) * FT / 100 * 1.14;
@@ -288,6 +341,6 @@ const fmt = {
   date: (ms, now = Date.now()) => { const n = dayNo(now) - dayNo(ms); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : n > 1 && n < 7 ? DAYS[new Date(ms).getDay()] : monthDay(ms) + (new Date(ms).getFullYear() === new Date(now).getFullYear() ? '' : `, ${new Date(ms).getFullYear()}`); },
   ordinal, cue: cueText };
 
-const API = { summary, weekly, progress, records, pace, nextStep, milestones, segmentEfforts, leaderboard, timesRidden, fastest, timing, parseFile, toGPX, sun, leaveBy, encodeTimes, decodeTimes, weekStart, dayStart, fmt };
+const API = { period, history, lifetime, recordBook, span, dayNo, summary, weekly, progress, records, pace, nextStep, milestones, segmentEfforts, leaderboard, timesRidden, fastest, timing, parseFile, toGPX, sun, leaveBy, encodeTimes, decodeTimes, weekStart, dayStart, fmt };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Stats = API;
 })(typeof self !== 'undefined' ? self : globalThis);

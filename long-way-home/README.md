@@ -20,7 +20,7 @@ Open http://localhost:8000. Live GPS on a phone needs HTTPS, so host the folder 
 | `worker.js` | Runs the engine off the main thread |
 | `map.js` | Offline vector map (Leaflet plus canvas tiles drawn from the same road data) |
 | `recorder.js` | Live tracking: noise filtering, auto-pause, turn cues, off-route, crash recovery |
-| `stats.js` | Log stats, bests, local segments, GPX/TCX/FIT import, GPX export, sunset |
+| `stats.js` | Everything on the Stats and Log tabs (periods, history, records), bests, local segments, GPX/TCX/FIT import, GPX export, sunset |
 | `store.js` | Saves to the phone, or to the artifact database when opened inside Claude |
 | `app.js`, `app.css` | Interface |
 
@@ -33,6 +33,10 @@ Open http://localhost:8000. Live GPS on a phone needs HTTPS, so host the folder 
 ```
 node --test test/*.test.js
 ```
+
+## Deploying
+
+Merge to `main`; GitHub Pages serves it. Change `V` in `sw.js` every time, or phones keep the old version. Installed phones fetch the new version in the background and offer an Update button.
 
 ## Rebuilding the map data
 
