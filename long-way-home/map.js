@@ -10,7 +10,7 @@ const THEMES = {
     green: '#ccdc9f', beach: '#fbf0cb', casing: '#d2b978', road: '#ffffff', tert: '#fffdf4', sec: '#fff0c4', prim: '#fbd58f', bigCase: '#bb9750',
     hwy: '#c8b596', hwyCase: '#a38f6d', path: '#0b8571', pathCase: '#fffdf2', grat: '#2f6b8a', rose: '#c4166c',
     ink: '#2b2618', ink2: '#6d6040', halo: '#f8eecd', street: '#54492c', waterInk: '#1f6283', waterHalo: '#b5d7e6', parkInk: '#4a6b1e',
-    route: '#c4166c', routeInk: '#a20f58', routeCase: '#ffffff', other: '#5b5470', heat: '#c4166c', chip: '#fffdf6',
+    route: '#d3156f', gone: '#a59f93', routeInk: '#a20f58', routeCase: '#ffffff', other: '#5b5470', heat: '#c4166c', chip: '#fffdf6',
     puck: '#1264e0', love: '#1a8f4d', avoid: '#c23a1c', coffee: '#7a4a24', shield: '#fffdf6', shieldInk: '#6b5a38'
   },
   dark: {
@@ -18,12 +18,12 @@ const THEMES = {
     green: '#2b3a22', beach: '#3b3826', casing: '#1a1b13', road: '#4a4937', tert: '#565440', sec: '#6b6547', prim: '#8a7643', bigCase: '#191a12',
     hwy: '#4f4738', hwyCase: '#1a1812', path: '#35c3a3', pathCase: '#1b2119', grat: '#6fb4c8', rose: '#ff5fa6',
     ink: '#f3ead0', ink2: '#b4a987', halo: '#1b1c14', street: '#d3c8a4', waterInk: '#84c3d6', waterHalo: '#0b2733', parkInk: '#a3c579',
-    route: '#ff4f9d', routeInk: '#ff8abd', routeCase: '#12120d', other: '#a9a2bd', heat: '#ff4f9d', chip: '#1d1e17',
+    route: '#ff4f9d', gone: '#6d6c66', routeInk: '#ff8abd', routeCase: '#12120d', other: '#a9a2bd', heat: '#ff4f9d', chip: '#1d1e17',
     puck: '#4d9bff', love: '#4cc97e', avoid: '#ff7a55', coffee: '#d79a63', shield: '#38352a', shieldInk: '#d8ccaa'
   }
 };
 const FONT = 'Overpass, system-ui, sans-serif';
-const BOX = { w: -73.945, s: 40.805, e: -73.47, n: 41.185 };         // extent of the drawn data
+const BOX = { w: -73.987, s: 40.805, e: -73.205, n: 41.455 };          // extent of the drawn data
 const Z0 = 17, W0 = 256 * 2 ** Z0, D2R = Math.PI / 180;
 const wx = lon => (lon + 180) / 360 * W0, wy = lat => (1 - Math.asinh(Math.tan(lat * D2R)) / Math.PI) / 2 * W0;
 const OX = Math.round(wx((BOX.w + BOX.e) / 2)), OY = Math.round(wy((BOX.s + BOX.n) / 2));   // local origin keeps Float32 exact
@@ -104,7 +104,7 @@ const WIDE = {                                                      // px by zoo
   0: [[10, 1.1], [11, 1.5], [12, 2], [13, 2.5], [14, 3.1], [15, 3.8], [16, 5], [17, 7]], h: [[10, 1.4], [11, 2.1], [12, 3], [13, 4.2], [14, 6.4], [15, 9.5], [16, 14], [17, 22]]
 };
 WIDE[7] = WIDE[0];
-const FROM = { 0: 10, 7: 12, 1: 12, 2: 12, 3: 11, 4: 10, 5: 10, 6: 14 };
+const FROM = { 0: 9, 7: 12, 1: 12, 2: 12, 3: 11, 4: 10, 5: 9, 6: 14 };
 function paint(ctx, geo, C, z, px, py, size, dpr) {
   const s = 2 ** (z - Z0), k = s * dpr, lod = lodOf(z), u = 1 / s;                                    // u = one CSS px in world units
   const x0 = px * u - OX, y0 = py * u - OY, x1 = x0 + size * u, y1 = y0 + size * u;
@@ -168,7 +168,7 @@ function rose(ctx, C, u, z, x0, y0, x1, y1) {
 
 /* ---------- base layer ---------- */
 const Base = L.GridLayer.extend({
-  options: { tileSize: 512, updateWhenZooming: false, updateWhenIdle: false, keepBuffer: 1, minZoom: 10, maxZoom: 17, pane: 'tilePane' },
+  options: { tileSize: 512, updateWhenZooming: false, updateWhenIdle: false, keepBuffer: 1, minZoom: 9, maxZoom: 17, pane: 'tilePane' },
   initialize(geo, C) { L.setOptions(this, {}); this.geo = geo; this.C = C; this.q = []; this.times = []; },
   createTile(co, done) {
     const c = document.createElement('canvas'), dpr = Math.min(2, root.devicePixelRatio || 1), s = this.options.tileSize; c.width = c.height = s * dpr;
@@ -230,7 +230,7 @@ function letters(view) {
     for (const w of water) if (w.big) { const X = v.X(w.x), Y = v.Y(w.y), px = w.s * v.k * .0 + (w.n === 'Long Island Sound' ? lerp(z, [[10, 13], [12, 19], [14, 26]]) : lerp(z, [[10, 11], [13, 15], [15, 18]])); if (w.n === 'Long Island Sound' && w.s < 6000 && z < 12.4 || (w.n === 'Execution Rocks' && z < 13) || (w.n === 'Hempstead Harbor' && z < 11.6) || (w.n === 'Kensico Reservoir' && z < 11.5) || (w.n === 'Hudson River' && z < 11)) continue; if (seen(X, Y, 200)) point(w.n, X, Y, px, `italic 500 ${px}px ${FONT}`, C.waterInk, null, w.n === 'Long Island Sound' ? 999 : 90, { fix: 1, sp: w.n === 'Long Island Sound' ? px * .16 : .4 }); }
     { const X = v.X(wx(-73.60) - OX), Y = v.Y(wy(40.853) - OY); if (z < 13 && seen(X, Y, 200)) { const s = lerp(z, [[10, 12], [12, 20]]); point('Long Island', X, Y, s, `600 ${s}px ${FONT}`, C.ink2, C.halo, 999, { sp: s * .22, a: .75, fix: 1 }); } }
     for (const t of towns) {
-      if (t.r === 4 ? z < 13.4 : t.r === 3 ? z < 12 : t.r === 2 && t.p > 100 ? z < 11.3 : false) continue; if (z > 15.6 && t.r < 4) continue;
+      if (t.r === 4 ? z < 13.4 : t.r === 3 ? z < 12 : t.r === 2 && t.p > 100 ? z < 11.3 : t.r > 1 && z < 10) continue; if (z > 15.6 && t.r < 4) continue;
       const X = v.X(t.x), Y = v.Y(t.y); if (!seen(X, Y)) continue; const home = t.p < 100, s = t.r === 1 ? lerp(z, [[10, 12.5], [12, 16], [15, 22]]) : t.r === 4 ? lerp(z, [[13, 11.5], [16, 14]]) : home || t.r === 2 ? lerp(z, [[10, 11.5], [12, 14], [15, 20]]) : lerp(z, [[12, 12], [15, 15]]);
       point(t.n, X, Y, s, `${t.r === 4 ? 600 : t.r === 1 ? 800 : 700} ${s}px ${FONT}`, t.r === 4 ? C.ink2 : C.ink, C.halo, s * 8.5, { hw: 4 });
     }
@@ -282,7 +282,7 @@ class MapView {
     this.el = el; this.fns = {}; this.theme = o.theme || 'light'; this.pad = { top: 0, right: 0, bottom: 0, left: 0 }; el.classList.add('mv'); this.vars();
     this.geo = new Geo(o.roads, o.map); this.sel = null; this.track = []; this.routes = [];
     const bounds = L.latLngBounds([BOX.s, BOX.w], [BOX.n, BOX.e]), touch = root.matchMedia && matchMedia('(pointer:coarse)').matches;
-    const m = this.map = L.map(el, { zoomControl: false, attributionControl: false, minZoom: 10, maxZoom: 17, zoomSnap: 0, zoomDelta: 1, wheelPxPerZoomLevel: 110, wheelDebounceTime: 20, maxBounds: bounds.pad(.12), maxBoundsViscosity: .8, bounceAtZoomLimits: false, tapHold: true, center: [40.945, -73.74], zoom: 12.6, zoomAnimationThreshold: 6 });
+    const m = this.map = L.map(el, { zoomControl: false, attributionControl: false, minZoom: 9, maxZoom: 17, zoomSnap: 0, zoomDelta: 1, wheelPxPerZoomLevel: 110, wheelDebounceTime: 20, maxBounds: bounds.pad(.12), maxBoundsViscosity: .8, bounceAtZoomLimits: false, tapHold: true, center: [40.945, -73.74], zoom: 12.6, zoomAnimationThreshold: 6 });
     const pane = (n, z, ev) => { const p = m.createPane(n); p.style.zIndex = z; if (!ev) p.style.pointerEvents = 'none'; };
     pane('names', 350); pane('heat', 380); pane('marksP', 390); pane('routes', 400, 1); pane('chev', 420); pane('live', 430); pane('ring', 440); pane('puck', 690);
     this.svg = L.svg({ pane: 'routes', padding: .6 }); this.liveR = L.svg({ pane: 'live', padding: .6 }); this.marksR = L.canvas({ pane: 'marksP', padding: .4 }); this.heatR = L.canvas({ pane: 'heat', padding: .4 }); this.ringR = L.svg({ pane: 'ring', padding: .6 });
@@ -299,14 +299,14 @@ class MapView {
   }
   get C() { return THEMES[this.theme]; }
   vars() { for (const k in this.C) this.el.style.setProperty('--m-' + k, this.C[k]); }
-  floor() { const s = this.map.getSize(); if (!s.x) return; const wide = this.map.getBoundsZoom([[BOX.s, BOX.w], [BOX.n, BOX.e]], false); this.map.setMinZoom(Math.max(10, Math.min(12, wide - .25))); }
+  floor() { const s = this.map.getSize(); if (!s.x) return; const wide = this.map.getBoundsZoom([[BOX.s, BOX.w], [BOX.n, BOX.e]], false); this.map.setMinZoom(Math.max(9, Math.min(12, wide - .25))); }
   zclass() { this.el.classList.toggle('z-far', this.map.getZoom() < 12.8); }
   on(n, f) { (this.fns[n] = this.fns[n] || []).push(f); return this; }
   off(n, f) { this.fns[n] = (this.fns[n] || []).filter(g => g !== f); return this; }
   fire(n, a) { for (const f of this.fns[n] || []) f(a); }
   invalidate() { this.map.invalidateSize({ pan: false }); return this; }
   setTheme(t) { if (t === this.theme || !THEMES[t]) return this; this.theme = t; this.vars(); this.base.repaint(this.C); this.names.update(); this.redraw(); return this; }
-  redraw() { const s = this.state || {}; if (this.routes.length) this.showRoutes(this.routes); if (s.heat) this.showHeat(s.heat); if (s.ride) this.showRide(s.ride); if (this.track.length) this.showTrack(this.track.slice()); if (s.marks) this.setMarks(s.marks); if (s.draft) this.showDraft(...s.draft); if (s.high) this.highlight(s.high); if (s.home) this.setHome(s.home); if (s.start) this.setStart(s.start); if (this.ring) this.ring.setStyle({ color: this.C.puck, fillColor: this.C.puck }); if (this.pos) { const p = this.pos; this.puckHTML(); this.setPosition(p); } this.chev.update(); }
+  redraw() { const s = this.state || {}; if (this.routes.length) this.showRoutes(this.routes); if (s.heat) this.showHeat(s.heat); if (s.ride) this.showRide(s.ride); if (this.track.length) this.showTrack(this.track.slice()); if (s.marks) this.setMarks(s.marks); if (s.draft) this.showDraft(...s.draft); if (s.high) this.highlight(s.high); if (s.home) this.setHome(s.home); if (s.start) this.setStart(s.start); if (s.pin) this.setPin(s.pin); if (this.ring) this.ring.setStyle({ color: this.C.puck, fillColor: this.C.puck }); if (this.pos) { const p = this.pos; this.puckHTML(); this.setPosition(p); } this.chev.update(); }
   save(k, v) { (this.state = this.state || {})[k] = v; }
   setPadding(p) { this.pad = { ...this.pad, ...p }; for (const k of ['top', 'right', 'bottom', 'left']) this.el.style.setProperty('--mv-' + k[0], this.pad[k] + 'px'); this.leash(this.map.getZoom()); return this; }
   /* visible-area helpers */
@@ -319,7 +319,7 @@ class MapView {
   fit(b, o = {}) {
     b = typeof b === 'string' ? L.latLngBounds(root.Engine.decodeLine(b)) : L.latLngBounds(b); if (!b.isValid()) return this; const e = 28, s = this.map.getSize(), P = this.pad, tight = Math.min(s.x - P.left - P.right, s.y - P.top - P.bottom) < 90; if (!s.x || tight) return this.center({ lat: b.getCenter().lat, lon: b.getCenter().lng }, 13);
     this.leash(Math.max(this.map.getMinZoom(), Math.min(o.maxZoom || 15.5, this.map.getBoundsZoom(b, false, L.point(P.left + P.right + 2 * e, P.top + P.bottom + 2 * e)))));
-    this.map.fitBounds(b, { paddingTopLeft: [P.left + e, P.top + e], paddingBottomRight: [P.right + e, P.bottom + e], maxZoom: o.maxZoom || 15.5, animate: o.animate === false ? false : this.motion(), duration: .6 }); return this;
+    this.map.fitBounds(b, { paddingTopLeft: [P.left + e, P.top + e], paddingBottomRight: [P.right + e, P.bottom + e + (this.sel ? 14 : 0)], maxZoom: o.maxZoom || 15.5, animate: o.animate === false ? false : this.motion(), duration: .6 }); return this;
   }
   mark(k, p, html, size, o = {}) {
     if (this[k]) { this[k].remove(); this[k] = null; } if (!p) return null; const label = o.label || '';
@@ -327,25 +327,68 @@ class MapView {
   }
   setHome(p) { this.save('home', p); this.mark('mHome', p, disc(this.C, `<path d="M9.500 17.500 17 10.500l7.500 7M12 16.200V23h3.500v-4h3v4H22v-6.800" fill="none" stroke="${this.C.chip}" stroke-width="2.300" stroke-linecap="round" stroke-linejoin="round"/>`), 34, { cls: 'mk-home', label: 'Home', z: 300 }); this.names.update(); return this; }
   setStart(p) { this.save('start', p); this.mark('mStart', p, `<svg width="34" height="44" viewBox="0 0 34 44"><path d="M17 42C10 31.500 3 25 3 16a14 14 0 0 1 28 0c0 9-7 15.500-14 26z" fill="${this.C.route}" stroke="${this.C.chip}" stroke-width="2.500"/><circle cx="17" cy="16" r="5" fill="${this.C.chip}"/></svg>`, 34, { cls: 'mk-home', label: 'Start point', z: 320, anchor: [17, 42] }); return this; }
+  setPin(p) { this.save('pin', p); this.mark('mPin', p, `<svg width="38" height="50" viewBox="0 0 34 44"><path d="M17 42C10 31.500 3 25 3 16a14 14 0 0 1 28 0c0 9-7 15.500-14 26z" fill="${this.C.ink}" stroke="${this.C.chip}" stroke-width="2.500"/><path d="m17 8.500 2.300 4.700 5.200.7-3.800 3.600.9 5.100-4.600-2.500-4.600 2.500.9-5.100-3.800-3.600 5.200-.7z" fill="${this.C.chip}"/></svg>`, 38, { cls: 'mk-home', label: 'Your pin', z: 340, anchor: [19, 48] }); return this; }
   poly(line, st, r, pane) { return L.polyline(typeof line === 'string' ? root.Engine.decodeLine(line) : line, { lineJoin: 'round', lineCap: 'round', interactive: false, smoothFactor: .6, renderer: r, pane, ...st }); }
   showRoutes(list, o = {}) {
     this.dropRoutes(); this.routes = list; const g = this.gRoutes = L.layerGroup(), C = this.C, order = [...list].sort((a, b) => !!a.selected - !!b.selected); this.sel = null; this.lanes = list.map(r => project(root.Engine.decodeLine(r.line)));
     for (const r of order) {
-      const pts = root.Engine.decodeLine(r.line), P = (st) => g.addLayer(this.poly(pts, st, this.svg, 'routes'));
-      if (r.selected) { P({ color: C.routeCase, weight: 10.5, opacity: .95 }); P({ color: C.route, weight: 6.5 }); this.sel = project(pts); } else { P({ color: C.routeCase, weight: 6.5, opacity: .7 }); P({ color: C.other, weight: 3.2, opacity: .85 }); }
+      const pts = root.Engine.decodeLine(r.line), P = st => { const l = this.poly(pts, st, this.svg, 'routes'); g.addLayer(l); return l; };
+      if (r.selected) { this.sel = this.plan(pts, r.cues); const w = this.sel.L > 6e4 ? 5.5 : 7.5; P({ color: C.ink, weight: w + 5.5, opacity: .3 }); P({ color: C.routeCase, weight: w + 4 }); this.done = P({ color: C.gone, weight: w - 1.5 }); this.left = P({ color: C.route, weight: w }); this.along = 0; } else { P({ color: C.routeCase, weight: 5.5, opacity: .55 }); P({ color: C.other, weight: 2.6, opacity: .6 }); }
       const hit = this.poly(pts, { color: '#000', opacity: 0, weight: 28, interactive: true, bubblingMouseEvents: false }, this.svg, 'routes'); hit.on('click', () => this.fire('route', r.id)); g.addLayer(hit);
     }
     g.addTo(this.map); this.names.update(); this.chev.update(); if (o.fit && list.length) { const s = list.filter(r => r.selected && o.fit === 'selected'); const b = L.latLngBounds([]); for (const r of s.length ? s : list) b.extend(L.latLngBounds(root.Engine.decodeLine(r.line))); this.fit(b); } return this;
   }
-  dropRoutes() { if (this.gRoutes) { this.gRoutes.remove(); this.gRoutes = null; } }
+  /* a route as something you can walk along: distance at every point, plus the turns that need a decision */
+  plan(pts, cues) {
+    const p = project(pts), cum = new Float64Array(pts.length); for (let i = 1; i < pts.length; i++) cum[i] = cum[i - 1] + root.Engine.dist(pts[i - 1], pts[i]); const L = cum[cum.length - 1] || 1, last = cues && cues.length ? cues[cues.length - 1].d || L : L; let n = 0;
+    return { pts, p, cum, L, turns: (cues || []).map((c, i) => ({ i, t: c.t, d: c.d / last * L })).filter(c => !/start|finish|straight/.test(c.t)).map(c => ({ ...c, n: ++n })) };
+  }
+  /* world x, y a given distance along */
+  spot(R, d) { const { cum, p } = R; d = Math.max(0, Math.min(R.L, d)); let a = 1, b = cum.length - 1; while (a < b) { const m = (a + b) >> 1; if (cum[m] < d) a = m + 1; else b = m; } const t = cum[a] > cum[a - 1] ? (d - cum[a - 1]) / (cum[a] - cum[a - 1]) : 0; return [p[2 * a - 2] + (p[2 * a] - p[2 * a - 2]) * t, p[2 * a - 1] + (p[2 * a + 1] - p[2 * a - 1]) * t]; }
+  latlon(d) { const R = this.sel; if (!R) return null; const [x, y] = this.spot(R, d), q = this.map.unproject([x + OX, y + OY], Z0); return [q.lat, q.lng]; }
+  /* while riding: what's behind goes grey, the next turn gets the big arrow */
+  progress(d, next) {
+    const R = this.sel; if (!R || !this.left) return this; const moved = Math.abs(d - this.along) > 12, turned = next !== this.next; if (!moved && !turned) return this; this.next = next;
+    if (moved) { this.along = d; let i = 1; while (i < R.cum.length - 1 && R.cum[i] < d) i++; this.left.setLatLngs(d < 5 ? R.pts : [this.latlon(d), ...R.pts.slice(i)]); } this.chev.update(); return this;
+  }
+  /* where a label can sit beside the start without covering the route (and not below it, where the map credit is) */
+  quiet(R, at, s, m) { const N = []; for (let d = 0; d < R.L; d += Math.max(30, 8 / m)) { const q = at(d); if (Math.abs(q[0] - s[0]) < 90 && Math.abs(q[1] - s[1]) < 60) N.push(q); } let best = null, bs = 1e9; for (const [dx, dy, k] of [[0, -32, 0], [46, 0, 0], [-46, 0, 0], [42, -24, 0], [-42, -24, 0], [42, 20, 2], [-42, 20, 2], [0, 32, 4]]) { const c = [s[0] + dx, s[1] + dy], n = k + N.filter(q => Math.abs(q[0] - c[0]) < 31 && Math.abs(q[1] - c[1]) < 18).length; if (n < bs) { bs = n; best = c; } } return best; }
+  /* preview: point at one turn from the list */
+  pick(i) { this.next = i; this.chev.update(); return this; }
+  dropRoutes() { if (this.gRoutes) { this.gRoutes.remove(); this.gRoutes = null; } this.left = this.done = null; this.next = undefined; }
   clearRoutes() { this.dropRoutes(); this.routes = []; this.sel = null; this.lanes = []; this.names.update(); this.chev.update(); return this; }
+  /* everything that says which way: start, arrows, miles, turns. Most useful things claim their space first. */
   arrows(x, v) {
-    const p = this.sel || this.ridePts; if (!p) return; let next = 45, d = 0; x.strokeStyle = this.C.routeCase; x.lineWidth = 2.2; x.lineCap = x.lineJoin = 'round'; const used = [];
-    for (let i = 2; i < p.length; i += 2) { const ax = v.X(p[i - 2]), ay = v.Y(p[i - 1]), bx = v.X(p[i]), by = v.Y(p[i + 1]), l = Math.hypot(bx - ax, by - ay); if (l) while (next <= d + l) { const t = (next - d) / l, X = ax + (bx - ax) * t, Y = ay + (by - ay) * t; next += 74; if (X < 0 || Y < 0 || X > v.w || Y > v.h || used.some(u => Math.hypot(u[0] - X, u[1] - Y) < 14)) continue; used.push([X, Y]); x.save(); x.translate(X, Y); x.rotate(Math.atan2(by - ay, bx - ax)); x.beginPath(); x.moveTo(-1.8, -3); x.lineTo(1.7, 0); x.lineTo(-1.8, 3); x.stroke(); x.restore(); } d += l; }
+    const R = this.sel || this.rideR; if (!R) return; const C = this.C, B = new Boxes(), z = v.z, m = R.p.length > 2 ? v.k / Math.cos(R.pts[0][0] * D2R) * W0 / 40075017 : 1;   // screen px per metre
+    const at = d => { const q = this.spot(R, d); return [v.X(q[0]), v.Y(q[1])]; }, on = q => q[0] > -20 && q[1] > -20 && q[0] < v.w + 20 && q[1] < v.h + 20, box = (q, r) => [q[0] - r, q[1] - r, q[0] + r, q[1] + r], from = this.along || 0, live = from > 0;
+    const head = (q, a, s, fill, line) => { x.save(); x.translate(q[0], q[1]); x.rotate(a); x.beginPath(); x.moveTo(s, 0); x.lineTo(-s * .72, -s * .86); x.lineTo(-s * .3, 0); x.lineTo(-s * .72, s * .86); x.closePath(); x.lineJoin = 'round'; x.lineWidth = 4.5; x.strokeStyle = line; x.stroke(); x.fillStyle = fill; x.fill(); x.restore(); };
+    const way = (d, w) => { const a = at(d - w), b = at(d + w); return Math.atan2(b[1] - a[1], b[0] - a[0]); };
+    const pill = (q, t, bg, fg, edge, size = 12) => { x.font = `800 ${size}px ${FONT}`; const w = x.measureText(t).width + size * .95, h = size * 1.55; x.beginPath(); if (x.roundRect) x.roundRect(q[0] - w / 2, q[1] - h / 2, w, h, h / 2); else x.rect(q[0] - w / 2, q[1] - h / 2, w, h); x.fillStyle = bg; x.fill(); if (edge) { x.lineWidth = 2; x.strokeStyle = edge; x.stroke(); } x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, q[0], q[1] + size * .08); return w; };
+    const bend = (d, big) => {                                      // an arrow that follows the road through the turn
+      const r = (big ? 46 : 26) / m, n = 16, P = []; for (let i = 0; i <= n; i++) P.push(at(Math.max(0, d - r * .8) + (Math.min(R.L, d + r) - Math.max(0, d - r * .8)) * i / n)); const e = P[n], f = P[n - 3], a = Math.atan2(e[1] - f[1], e[0] - f[0]);
+      x.lineCap = x.lineJoin = 'round'; for (const [w, c] of [[big ? 16 : 10, C.routeCase], [big ? 9.5 : 5.5, C.ink]]) { x.beginPath(); P.forEach((q, i) => i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1])); x.lineWidth = w; x.strokeStyle = c; x.stroke(); }
+      head([e[0] + Math.cos(a) * (big ? 7 : 4), e[1] + Math.sin(a) * (big ? 7 : 4)], a, big ? 17 : 10.5, C.ink, C.routeCase);
+    };
+    const later = [];
+    // the way out, in green, so nobody starts the loop backwards
+    if (!live && R.L * m > 90) { const d = Math.min(38 / m, R.L * .2), q = at(d), a = way(d, 9 / m), s = at(0); if (on(q)) { const c = way(12 / m, 12 / m), l = this.quiet(R, at, s, m); B.add(box(q, 15)); B.add(box(s, 20)); B.add([l[0] - 24, l[1] - 11, l[0] + 24, l[1] + 11]); later.push(() => { head(q, a, 14, C.love, C.routeCase); pill(l, 'Start', C.love, C.routeCase, C.routeCase, 13); }); } }
+    // turns: numbers to match the list once there's room for them
+    const T = R.turns.filter(t => t.d > from + 4), mark = T.find(t => t.i === this.next);
+    if (mark && z > 12.2) { const q = at(mark.d); if (on(q)) { B.add(box(q, 38)); later.push(() => bend(mark.d, true)); } }
+    if (z >= 13) for (const t of T) {
+      const q = at(t.d); if (!on(q)) continue; const a = at(t.d - 22 / m), b = at(t.d + 22 / m); let ox = q[0] - (a[0] + b[0]) / 2, oy = q[1] - (a[1] + b[1]) / 2; const l = Math.hypot(ox, oy) || 1, big = t === mark, o = big ? 34 : 21, c = [q[0] + ox / l * o, q[1] + oy / l * o]; if (!big && !B.free(box(c, 11))) continue;
+      B.add(box(c, 11)); if (!big && z >= 14.2 && B.free(box(q, 13))) { B.add(box(q, 13)); later.push(() => bend(t.d, false)); }
+      later.push(() => { x.beginPath(); x.arc(c[0], c[1], big ? 14 : 11, 0, 7); x.fillStyle = big ? C.ink : C.chip; x.fill(); x.lineWidth = 2; x.strokeStyle = big ? C.routeCase : C.ink; x.stroke(); x.font = `800 ${big ? 14.5 : 12}px ${FONT}`; x.fillStyle = big ? C.chip : C.ink; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t.n, c[0], c[1] + 1); });
+    }
+    // miles
+    const mi = root.Engine.MI, total = R.L / mi; let st = [1, 2, 5, 10, 20].find(s => s * mi * m > 105) || 20; for (let k = st; k < total - st * .35; k += st) { const q = at(k * mi); if (k * mi < from || !on(q)) continue; const b = [q[0] - 21, q[1] - 11, q[0] + 21, q[1] + 11]; if (!B.free(b)) continue; B.add(b); later.push(() => pill(q, `${k} mi`, C.chip, C.ink, C.route, 12)); }
+    // direction, often enough that any stretch on screen shows one
+    const gap = 78 / m; for (let d = Math.max(from, 0) + gap * .7; d < R.L - 16 / m; d += gap) for (const j of [0, .16, -.16, .3]) { const e = d + gap * j, q = at(e); if (!on(q)) break; if (!B.free(box(q, 12))) continue; B.add(box(q, 12)); const a = way(e, 7 / m); later.unshift(() => head(q, a, 9.5, C.ink, C.routeCase)); break; }
+    for (const f of later) f();
   }
   showHeat(lines) { this.clearHeat(); this.save('heat', lines); const g = this.gHeat = L.layerGroup(), a = Math.max(.16, Math.min(.5, 1.5 / Math.sqrt(lines.length + 6))); for (const l of lines) if (l) g.addLayer(this.poly(l, { color: this.C.heat, weight: 9, opacity: a * .4 }, this.heatR, 'heat')); for (const l of lines) if (l) g.addLayer(this.poly(l, { color: this.C.heat, weight: 3.6, opacity: a }, this.heatR, 'heat')); g.addTo(this.map); return this; }
   clearHeat() { if (this.gHeat) { this.gHeat.remove(); this.gHeat = null; } this.save('heat', null); return this; }
-  showRide(line) { if (this.gRide) { this.gRide.remove(); this.gRide = null; } this.ridePts = null; this.save('ride', line); this.lanes = line ? [project(root.Engine.decodeLine(line))] : []; this.names.update(); if (line) { const pts = root.Engine.decodeLine(line); this.ridePts = project(pts); this.gRide = L.layerGroup([this.poly(pts, { color: this.C.routeCase, weight: 10, opacity: .95 }, this.svg, 'routes'), this.poly(pts, { color: this.C.route, weight: 6 }, this.svg, 'routes')]).addTo(this.map); } this.chev.update(); return this; }
+  showRide(line) { if (this.gRide) { this.gRide.remove(); this.gRide = null; } this.rideR = null; this.save('ride', line); this.lanes = line ? [project(root.Engine.decodeLine(line))] : []; this.names.update(); if (line) { const pts = root.Engine.decodeLine(line); this.rideR = this.plan(pts); this.gRide = L.layerGroup([this.poly(pts, { color: this.C.ink, weight: 13, opacity: .3 }, this.svg, 'routes'), this.poly(pts, { color: this.C.routeCase, weight: 11.5 }, this.svg, 'routes'), this.poly(pts, { color: this.C.route, weight: 7.5 }, this.svg, 'routes')]).addTo(this.map); } this.chev.update(); return this; }
   /* breadcrumb in 150-point pieces, so adding a point never touches the whole track */
   piece(pts) { const C = this.C, a = this.poly(pts, { color: C.chip, weight: 8, opacity: .9 }, this.liveR, 'live'), b = this.poly(pts, { color: C.puck, weight: 4.5 }, this.liveR, 'live'); this.gCase.addLayer(a); this.gTrack.addLayer(b); b.bringToFront(); this.tip = [a, b]; }
   showTrack(pts) { for (const k of ['gCase', 'gTrack']) if (this[k]) { this[k].remove(); this[k] = null; } this.track = (pts || []).map(p => [p[0], p[1]]); this.tip = null; if (!this.track.length) return this; this.gCase = L.layerGroup().addTo(this.map); this.gTrack = L.layerGroup().addTo(this.map); for (let i = 0; i < this.track.length; i += 150) this.piece(this.track.slice(i, i + 151)); return this; }
@@ -362,7 +405,7 @@ class MapView {
     if (this.following) this.chase(); return this;
   }
   chase() { const m = this.map, z = m.getZoom(), t = this.aim([this.pos.lat, this.pos.lon], z), d = m.project(t, z).subtract(m.project(m.getCenter(), z)), far = Math.abs(d.x) + Math.abs(d.y); if (far < 24) return; m.panTo(t, { animate: far < 900 && this.motion(), duration: .9, easeLinearity: .6 }); }
-  follow(on) { this.following = !!on; if (on && this.pos) { if (this.map.getZoom() < 14.5) this.center(this.pos, 15.5); else this.chase(); } return this; }
+  follow(on) { this.following = !!on; if (on && this.pos) { if (this.map.getZoom() < 15) this.center(this.pos, 16); else this.chase(); } return this; }
   showStops(list) {
     if (this.gStops) this.gStops.remove(); const g = this.gStops = L.layerGroup(), T = { c: 'Coffee', p: 'Park', b: 'Beach' };
     for (const s of list || []) { const m = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: 'mk mk-stop mk-' + (ICON[s.kind] ? s.kind : 'p'), html: `<i>${ICON[s.kind] || ICON.p}</i>`, iconSize: [44, 44] }), title: s.name, alt: s.name, riseOnHover: true, bubblingMouseEvents: false }); m.on('add', () => m.getElement().setAttribute('aria-label', `${T[s.kind] || 'Stop'}: ${s.name}`)); m.on('click', () => this.fire('stop', s)); g.addLayer(m); m.at = { x: wx(s.lon) - OX, y: wy(s.lat) - OY }; }

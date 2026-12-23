@@ -1,6 +1,6 @@
 # Long Way Home
 
-A bike-loop app for the Larchmont, NY area. Pick a distance, get loops on real roads, ride them with live GPS and spoken turns, rate them, and the next suggestions change to match.
+A bike-loop app for the Larchmont, NY area. Pick a distance up to 100 miles and any towns to ride through, get loops on real roads, ride them with live GPS and spoken turns, rate them, and the next suggestions change to match.
 
 Plain HTML, CSS and JavaScript with no build step, no accounts, no server and no API keys. The road network ships with the app, so it works offline once opened.
 
@@ -19,14 +19,28 @@ Open http://localhost:8000. Live GPS on a phone needs HTTPS, so host the folder 
 | `engine.js` | Road graph, A* routing, loop finder, safety grading, turn list, GPS matching, taste model |
 | `worker.js` | Runs the engine off the main thread |
 | `map.js` | Offline vector map (Leaflet plus canvas tiles drawn from the same road data) |
-| `recorder.js` | Live tracking: noise filtering, auto-pause, turn cues, off-route, crash recovery |
-| `stats.js` | Everything on the Stats and Log tabs (periods, history, records), bests, local segments, GPX/TCX/FIT import, GPX export, sunset |
+| `recorder.js` | Live tracking: noise filtering, auto-pause, stopped time, spoken turns, off-route, crash recovery |
+| `stats.js` | Everything on the Stats and Log tabs (periods, history, records), mile splits, bests, local segments, GPX/TCX/FIT and Apple Health import, GPX and FIT export, sunset |
 | `store.js` | Saves to the phone, or to the artifact database when opened inside Claude |
 | `app.js`, `app.css` | Interface |
 
-**Learning.** Each ride is scored on seven traits (quiet, water, green, car-free, climbing, flow, new roads). Star ratings and tags update a small Bayesian regression, and the result changes both how loops are routed and how they are ranked. Roads can also be marked love or avoid.
+**Learning.** Each ride is scored on seven traits (quiet, water, green, car-free, climbing, flow, new roads). Star ratings and tags update a small Bayesian regression, and the result changes both how loops are routed and how they are ranked. Roads can also be marked as a favorite or one to avoid: tap the heart on the map, then a road (stored as `love` and `avoid`).
 
-**Safety.** Parkways, highways and the fastest arterials are never used. Busy roads are heavily penalised and any stretch that remains is shown. This comes from road type, speed limit and surroundings in map data, not live traffic.
+**Coverage.** Westchester and Putnam, Fairfield County out to Westport and Danbury, and the Bronx. Beyond the original core area, dead-end streets are left out to keep the download small.
+
+**Finding loops.** Each search leans toward one side of town and the three suggestions head different ways; the lean fades as ratings come in. A turn costs about as much as riding an extra quarter mile, so loops stay on one road when they can. When areas are picked, every loop must touch each one, or the app says how many miles that needs.
+
+**Pins.** Drop a pin and the ride is set to the length it takes to get there and come home a different way.
+
+**Missed turns.** The app finds the least bother to get back onto the loop farther along. Change course overrides it at any time: carry on his own way, go to a pin, go home, return to the first loop, or drop directions. A chosen course stays until it is changed.
+
+**Stops.** Time stopped or paused counts toward total time and is shown on its own. Average speed and mile splits use moving time only.
+
+**Voice.** Turns are spoken with the browser's own speech, ahead of the turn and again at it. The app has to be open with the screen on; a locked phone stops both speech and GPS.
+
+**Apple Health.** A web page cannot read or write Health directly. In: Health's own Export All Health Data makes an `export.zip`, which the app reads on the phone, taking cycling workouts that have a route. Out: each ride downloads as a FIT file, which needs an importer app from the App Store to get into Health.
+
+**Safety.** Parkways, highways, main roads posted 45 or more and anything posted 50 or more are never used. Busy roads are heavily penalised and any stretch that remains is shown. This comes from road type, speed limit and surroundings in map data, not live traffic.
 
 ## Tests
 
@@ -40,7 +54,7 @@ Merge to `main`; GitHub Pages serves it. Change `V` in `sw.js` every time, or ph
 
 ## Rebuilding the map data
 
-`tools/build_data.py` turns Overture Maps extracts (transportation, base, places, divisions) and a stitched AWS Terrarium elevation grid into `data/roads.json` and `data/map.json`. Then run `node tools/build_segments.js`. To move the app to another area, change the bounding box at the top of the script.
+`tools/build_data.py` turns Overture Maps extracts (transportation, base, places, divisions) and a stitched AWS Terrarium elevation grid into `data/roads.json` and `data/map.json`. Then run `node tools/build_segments.js`. To move the app to another area, change the bounding box at the top of the script (and `BOX` in `map.js`).
 
 ## Data and licences
 

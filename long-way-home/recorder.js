@@ -31,6 +31,8 @@ function phrase(c) {
     default: return 'turn ' + c.t + on;
   }
 }
+/* spoken distance, rounded the way people say it */
+function away(m) { if (m < 290) return feet(m) + ' feet'; const v = m / MI; return v < .32 ? 'a quarter mile' : v < .42 ? 'four tenths of a mile' : v < .6 ? 'half a mile' : v < .88 ? 'three quarters of a mile' : v < 1.13 ? '1 mile' : `${v.toFixed(v < 10 ? 1 : 0).replace(/\.0$/, '')} miles`; }
 const cap = s => s[0].toUpperCase() + s.slice(1);
 function span(ms) { const s = Math.round(ms / 1000); return s < 90 ? s + ' seconds' : Math.round(s / 60) + ' minutes'; }
 const miles = m => (m / MI).toFixed(1) + (Math.abs(m / MI - 1) < .05 ? ' mile' : ' miles');
@@ -64,6 +66,7 @@ function Recorder(o = {}) {
   const has = typeof navigator !== 'undefined' ? navigator : {};
   this.geo = 'geo' in o ? o.geo : has.geolocation; this.store = 'storage' in o ? o.storage : (() => { try { return root.localStorage; } catch (e) { return null; } })();
   this.clock = o.clock || (() => Date.now()); this.speak = o.speak || null; this.voice = !!this.speak;
+  this.reroutes = !!o.reroutes; this.grace = 0;                  // the app will plan a way back when he strays
   this.onUpdate = o.onUpdate || (() => {}); this.onEvent = o.onEvent || (() => {});
   this.timers = o.timers || { setInterval: (f, m) => setInterval(f, m), clearInterval: i => clearInterval(i) };
   this.doc = 'doc' in o ? o.doc : (typeof document !== 'undefined' ? document : null);
@@ -87,7 +90,7 @@ P.start = function () {
 };
 P._route = function (route) {                       // a fresh route: progress and cues start over, the ride itself doesn't
   const tr = route && route.line ? new Track(route) : null; this.tr = tr && tr.p.length > 1 ? tr : null; this.route = this.tr ? route : null;
-  Object.assign(this, { u: 0, joinAt: null, end: this.tr ? this.tr.L : 0, moved: 0, bad: null, off: false, offBy: 0, backN: 0, cand: null, covered: 0, stage: {}, arrived: false });
+  Object.assign(this, { u: 0, joinAt: null, end: this.tr ? this.tr.L : 0, moved: 0, bad: null, off: false, offBy: 0, backN: 0, cand: null, covered: 0, stage: {}, arrived: false, told: null, prep: {} });
 };
 P._keepRoute = function () {
   if (!this.store) return;
@@ -95,10 +98,15 @@ P._keepRoute = function () {
   catch (e) { try { this.store.removeItem(RKEY); } catch (e2) { /* cues just won't survive a restart */ } }
 };
 /* swap the plan mid-ride, e.g. "take me home". null rides on without a route. */
-P.setRoute = function (route) {
-  if (this.status === 'done') return this; this._route(route); if (this.status === 'idle') return this;
+P.setRoute = function (route, lead) {
+  if (this.status === 'done') return this; this._route(route); this.grace = this.clock() + (route && route.round ? 30000 : 12000); if (this.status === 'idle') return this;
+  if (lead && this.tr) this.tr.cues.forEach(c => { if (c.t === 'start') this.stage[c.i] = 3; });
   this._keepRoute(); this._save(true); if (this.tr && this.k && !this.brk) this._locate({ p: this.k.p, t: this.lastFix, acc: 15 });
-  this._emit(); return this;
+  if (lead) this._brief(lead, route && route.round); this._emit(); return this;
+};
+P._brief = function (lead, round) {                // a new plan: say what comes first
+  const q = this._ahead().find(x => !/start|straight/.test(x[0].t)); if (round) return this._say(`${lead} Turn around when it’s safe.`); if (!q) return this._say(lead);
+  const [c, d] = q; this.stage[c.i] = Math.max(this.stage[c.i] || 0, d < 260 ? 1 : 0); this._say(`${lead} In ${away(d)}, ${phrase(c)}.`);
 };
 P._open = function () {
   this._watch(); this.timer = this.timers.setInterval(() => this._tick(), 1000);
@@ -131,7 +139,7 @@ P._close = function () {
 P.finish = function () {
   if (this.status === 'idle' || this.status === 'done') return this.result || null;
   if (this.status !== 'paused') this._flushClock();
-  const el = this._elapsed(); if (!this.pts.length && !this.moving) this.moving = el;  // never got a fix: it's a stopwatch
+  const el = this.status === 'paused' ? Math.max(0, this.pausedAt - this.startedAt) : this._elapsed(); if (!this.pts.length && !this.moving) this.moving = Math.max(0, el - this.pausedMs);  // never got a fix: it's a stopwatch
   this._close(); Recorder.clear(this.store);
   const m = this.moving;
   let done = this.tr ? clamp(this.covered / this.tr.L, 0, 1) : 0; if (done > .97) done = 1;
@@ -145,8 +153,8 @@ P._manual = function () { return this.gps === 'none' || this.gps === 'denied'; }
 
 /* ---------- clock, screen, battery ---------- */
 P._elapsed = function () {
-  if (!this.startedAt) return 0; const end = this.status === 'paused' ? this.pausedAt : this.dead && !this.freshFix ? this.dead : this.clock();
-  return Math.max(0, end - this.startedAt - this.pausedMs);
+  if (!this.startedAt) return 0; const end = this.dead && !this.freshFix ? this.dead : this.clock();   // from start to now, stops and pauses included
+  return Math.max(0, end - this.startedAt);
 };
 P._flushClock = function () { const now = this.clock(); if (this.status === 'riding' && this._manual()) this.moving += Math.max(0, now - this.lastTick); this.lastTick = now; };
 P._tick = function () {
@@ -249,12 +257,14 @@ P._slope = function (ms) {                         // straight-line velocity thr
   let tt = 0, tx = 0, ty = 0; for (const r of q) { const t = r[0] - m[0]; tt += t * t; tx += t * (r[1] - m[1]); ty += t * (r[2] - m[2]); }
   return { v: tt ? Math.hypot(tx, ty) / tt : 0, span: l.t - a[0].t, mean: [o[0] + m[2] / KY, o[1] + m[1] / kx(o[0])] };
 };
+/* long enough to judge a stop: 12 s, or longer when the phone only sends a fix every few seconds */
+P._win = function () { const r = this.raw, l = r[r.length - 1]; let i = r.length - 1; while (i > 0 && (l.t - r[i].t < T.stillWin * .75 || r.length - i < 3)) i--; return Math.max(T.stillWin, l.t - r[i].t); };
 P._still = function (f) {
-  if (this.trusted && f.dop != null) { const a = this.raw.filter(r => f.t - r.t <= 4500); return a.length > 1 && f.t - a[0].t >= 3500 && a.every(r => r.dop != null && r.dop < .6); }
-  const s = this._slope(T.stillWin); return !!s && s.span >= T.stillWin * .8 && s.v < T.still;
+  if (this.trusted && f.dop != null) { const a = this.raw.filter(r => f.t - r.t <= 4500); let i = this.raw.length - 1; while (i > 0 && f.t - this.raw[i].t < 3500) i--; const n = a.length > 1 && f.t - a[0].t >= 3500 ? a : this.raw.slice(i); return n.length > 1 && f.t - n[0].t >= 3500 && n.every(r => r.dop != null && r.dop < .6); }
+  const s = this._slope(this._win()); return !!s && s.span >= T.stillWin * .7 && s.v < T.still;
 };
 P._halt = function (f) {
-  const s = this._slope(f.dop != null ? 4500 : T.stillWin) || { mean: f.p }, at = s.mean, ps = this.prevStop, H = this.hist;
+  const s = this._slope(f.dop != null ? 4500 : this._win()) || { mean: f.p }, at = s.mean, ps = this.prevStop, H = this.hist;
   if (ps && dist(ps.at, at) < 28 && f.t - ps.left < 45000) { this.meters = ps.m; this.moving = ps.mv; this._cut(ps.n); }   // GPS drift, not a departure
   else {                                           // wind back to when the wheels really stopped
     let i = H.length - 1; const near = f.dop != null ? 5 : 9; while (i > 0 && dist(H[i - 1].p, at) < near) i--;
@@ -338,8 +348,8 @@ P._locate = function (f) {
     const l = this.cand; if (l && Math.abs(c.a - l.a - (this.moved - l.mv)) < 45) { l.n++; l.a = c.a; l.mv = this.moved; } else this.cand = { a: c.a, from: this.moved, mv: this.moved, n: 1 };
     const q = this.cand, x = q.a - this.u; if (q.n >= (Math.abs(x) > tr.L * .3 ? 6 : 4) && q.mv - q.from > 18) { this.bad = null; const was = this.u; this.u = q.a; this.moved = 0; this.cand = null; if (x > 0) this._pass(was, q.a); if (this.off) this._rejoin(x); else if (x > 60) this._event('skipped', { meters: x }); this._cues(sp); return; }
   } else this.cand = null;
-  if (!this.off && b.n >= 3 && (f.t - b.t >= 6000 || (this.offBy > 80 && f.t - b.t >= 3000))) {
-    this.off = true; this.backN = 0; const rev = back && near < 25; const text = rev ? 'You’re riding the route backwards.' : 'You’re off the route.'; this._event('offroute', { offBy: this.offBy, reverse: rev, text }); this._say(text);
+  if (!this.off && f.t > this.grace && b.n >= 3 && (f.t - b.t >= 6000 || (this.offBy > 80 && f.t - b.t >= 3000))) {
+    this.off = true; this.backN = 0; const rev = back && near < 25; const text = rev ? 'You’re riding the route backwards.' : 'You’re off the route.'; this._event('offroute', { offBy: this.offBy, reverse: rev, along: this.u, text }); if (!this.reroutes) this._say(text);
   }
 };
 P._rejoin = function (skip) { this.off = false; this.backN = 0; this._event('onroute', { skipped: Math.max(0, skip) }); this._say('Back on the route.'); };
@@ -350,7 +360,7 @@ P._join = function (f, p, wrong) {
   if (b && b.early) return this._joined(0, b.a);
   // well away from the start: wait until they're clearly riding along it, unless the first fix is right by the start
   if (b && start > 120) { const l = this.cand; if (l && Math.abs(b.a - l.a - (this.moved - l.mv)) < 45) { l.n++; l.a = b.a; l.mv = this.moved; if (l.n >= 4 && l.mv - l.from > 18) return this._joined(l.first, b.a); } else this.cand = { a: b.a, first: b.a, from: this.moved, mv: this.moved, n: 1 }; } else this.cand = null;
-  if (!this.off && this.moved > 200 && this.offBy > 40 && this.status !== 'paused') { this.off = true; const text = 'You’re not on the route yet.'; this._event('offroute', { offBy: this.offBy, reverse: false, text }); }
+  if (!this.off && this.moved > 200 && this.offBy > 40 && this.status !== 'paused') { this.off = true; const text = 'You’re not on the route yet.'; this._event('offroute', { offBy: this.offBy, reverse: false, early: true, along: 0, text }); }
 };
 P._joined = function (from, at) {
   this.joinAt = from; this.u = at; this.moved = 0; this.cand = this.bad = null; this.end = this.tr.closed ? from + this.tr.L : this.tr.L; this.covered += from ? Math.max(0, at - from) : at;
@@ -372,9 +382,12 @@ P._cues = function (sp) {
     const q = this._ahead(); if (!q.length) break; const [c, d] = q[0], nx = q[1];
     if (d <= near) {
       this.stage[c.i] = 2; let text = c.t === 'finish' ? 'That’s the loop. Nice ride.' : cap(phrase(c)); if (nx && nx[1] - d < 70 && !/finish|straight/.test(nx[0].t) && c.t !== 'start') text += ', then ' + phrase(nx[0]).replace(/ (on|onto) .*/, '');
-      this._event('cue', { stage: 'near', cue: c, index: c.i, inMeters: Math.max(0, d), text }); this._say(text); if (c.t === 'finish') this._arrive(); continue;
+      this._event('cue', { stage: 'near', cue: c, index: c.i, inMeters: Math.max(0, d), text }); this._say(text); if (c.t !== 'finish') this.told = c; if (c.t === 'finish') this._arrive(); continue;
     }
     if (d <= far && d > near + 25 && !this.stage[c.i] && c.t !== 'straight') { this.stage[c.i] = 1; const text = `In ${feet(d)} feet, ${phrase(c)}`; this._event('cue', { stage: 'far', cue: c, index: c.i, inMeters: d, text }); this._say(text); }
+    // half a mile's warning when it has been a while, and how long to stay on a road once he's on it
+    else if (d > 640 && d <= 830 && !this.prep[c.i] && !/straight|finish/.test(c.t) && c.d - (this.told ? this.told.d : 0) > 1900) { this.prep[c.i] = 1; this._say(`In half a mile, ${phrase(c)}`); }
+    else if (this.told && d > 900) { const past = c.d - d - this.told.d; if (past > 35) { if (past < 400) { const n = this.told.name; this._say(`${n ? 'Stay on ' + n : 'Keep going'} for ${away(d)}.`); } this.told = null; } }
     break;
   }
   if (this.end - this.u < 25) this._arrive();
@@ -389,7 +402,7 @@ P.state = function () {
   const now = this.clock(), live = this.status === 'riding', mv = this.moving + (live && !this._manual() && this.lastFix && this.gps !== 'lost' ? clamp(now - this.lastFix, 0, 4000) : live && this._manual() ? Math.max(0, now - this.lastTick) : 0);
   const k = this.k, avg = this.moving > 0 ? this.meters / (this.moving / 1000) : 0, a = this.status === 'done' ? [] : this._ahead().filter(x => x[0].t !== 'start'), on = this.tr && this.joinAt != null, left = on ? Math.max(0, this.end - this.u) : this.tr ? this.tr.L : null, l = this.raw[this.raw.length - 1];
   return {
-    status: this.status, gps: this.gps, meters: this.meters, movingMs: mv, elapsedMs: this._elapsed(), mph: live ? this.speed * MPH : 0, avgMph: avg * MPH, maxMph: this.max * MPH,
+    status: this.status, gps: this.gps, meters: this.meters, movingMs: mv, elapsedMs: this._elapsed(), stoppedMs: Math.max(0, this._elapsed() - mv), stopMs: this.stop ? Math.max(0, now - this.stop.since) : this.status === 'paused' ? now - this.pausedAt : 0, mph: live ? this.speed * MPH : 0, avgMph: avg * MPH, maxMph: this.max * MPH,
     pos: k ? { lat: k.p[0], lon: k.p[1], acc: l ? l.acc : null, heading: Math.hypot(k.v[0], k.v[1]) > 1.5 ? (Math.atan2(k.v[0], k.v[1]) / R + 360) % 360 : null } : null,
     alongMeters: on ? (this.u > this.tr.L ? this.u - this.tr.L : this.u) : 0, remainingMeters: left, offRoute: this.off, offBy: this.offBy,
     next: a[0] ? { cue: a[0][0], inMeters: Math.max(0, a[0][1]) } : null, after: a[1] ? a[1][0] : null, splits: this.splits, etaMs: left == null ? null : left / clamp(this.moving > 120000 ? avg : 4.9, 1.5, 12) * 1000,

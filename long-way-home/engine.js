@@ -34,7 +34,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
    Bayesian linear regression: rating = base + Σ weight × (how unusual the ride is on that trait).
    It starts from sensible priors, so it's useful on day one, and the priors fade as ratings arrive. */
 const FEATS = ['quiet', 'water', 'green', 'path', 'hills', 'flow', 'fresh'];
-const NORM = { quiet: [.69, .07], water: [.08, .09], green: [.23, .12], path: [.08, .14], hills: [38, 11], flow: [-3.2, .9], fresh: [.6, .4] }; // measured on ~200 varied local loops
+const NORM = { quiet: [.69, .07], water: [.08, .09], green: [.23, .12], path: [.08, .14], hills: [38, 11], flow: [-2.7, .7], fresh: [.6, .4] }; // measured on ~200 varied local loops
 const PRIOR = { quiet: .30, water: .22, green: .15, path: .18, hills: -.10, flow: .15, fresh: .08 };
 const TAGS = {                                    // what a tapped word teaches
   'Quiet': ['quiet', 1], 'Water views': ['water', 1], 'Shady & green': ['green', 1], 'Car-free path': ['path', 1],
@@ -101,7 +101,7 @@ function Graph(raw) {
   const put = (g, la, lo, v) => { const k = Math.floor(la / G.cell) * 100003 + Math.floor(lo / G.cell); let a = g.get(k); if (!a) g.set(k, a = []); if (a[a.length - 1] !== v) a.push(v); };
   for (let e = 0; e < E; e++) { const p = G.pts[e]; for (let i = 0; i < p.length; i++) { put(G.grid, p[i][0], p[i][1], e); if (i) { const n = Math.floor(dist(p[i - 1], p[i]) / 80); for (let j = 1; j <= n; j++) { const t = j / (n + 1); put(G.grid, p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t, e); } } } }
   raw.nodes.forEach((n, i) => put(G.ngrid, n[0], n[1], i));
-  G.D = new Float64Array(2 * E); G.P = new Int32Array(2 * E); G.S = new Int32Array(2 * E); G.done = new Int32Array(2 * E); G.stamp = 0; G.hk = new Float64Array(1 << 19); G.hv = new Int32Array(1 << 19);
+  G.D = new Float64Array(2 * E); G.P = new Int32Array(2 * E); G.S = new Int32Array(2 * E); G.done = new Int32Array(2 * E); G.stamp = 0; G.hk = new Float64Array(1 << 20); G.hv = new Int32Array(1 << 20);
   G.rate();
 }
 const GP = Graph.prototype;
@@ -112,11 +112,14 @@ GP.edgeDist = function (e, p) { const q = this.pts[e]; let b = 1e9; for (let i =
 GP.edgeNear = function (p, max = 40, prefer) { let b = -1, bd = max; const seen = new Set(this.near(this.grid, p[0], p[1], 1)); for (const e of seen) { let d = this.edgeDist(e, p); if (prefer && prefer.has(e)) d -= 8; if (d < bd) { bd = d; b = e; } } return b; };
 GP.other = function (arc) { const e = arc >> 1; return arc & 1 ? this.ea[e] : this.eb[e]; };
 GP.from = function (arc) { const e = arc >> 1; return arc & 1 ? this.eb[e] : this.ea[e]; };
+GP.to = function (arc) { return this.from(arc ^ 1); };
 GP.legal = function (arc) { const f = this.flag[arc >> 1]; return !(arc & 1 ? f & 4 : f & 8); };
 
 /* ---------- how safe a road is ----------
    Judged only from what the map knows: road type, posted limit and how built-up it is.
-   0 = no cars at all, 1 = please don't. `ban` roads are never suggested. */
+   0 = no cars at all, 1 = please don't. `ban` roads are never suggested: anything posted 50 or more,
+   main roads at 45, and the parkways. The 40 mph main roads and 45 mph through roads are the way north
+   (Mamaroneck Avenue, King Street, Purchase Street), so they're allowed but priced as a last resort. */
 const RISK = [0, .06, .16, .36, .62, .88];
 const BANNED = /thruway|expressway|memorial highway|central park ave|cross county/i;
 GP.rate = function () {
@@ -125,9 +128,9 @@ GP.rate = function () {
   this.bi = new Float32Array(2 * E); this.bo = new Float32Array(2 * E);
   for (let e = 0; e < E; e++) {
     const c = cls[e], s = spd[e];
-    let r = RISK[c]; if (c) r += (s >= 40 ? .3 : s >= 35 ? .14 : s && s <= 25 ? -.04 : 0) + (c >= 3 ? busy[e] * .22 : busy[e] * .08) + (flag[e] & 32 ? .15 : 0);
+    let r = RISK[c]; if (c) r += (s >= 45 ? .38 : s >= 40 ? .3 : s >= 35 ? .14 : s && s <= 25 ? -.04 : 0) + (c >= 3 ? busy[e] * .22 : busy[e] * .08) + (flag[e] & 32 ? .15 : 0);
     this.risk[e] = clamp(r, 0, 1);
-    if (c && (s >= 45 || (c >= 4 && s >= 40) || (c >= 4 && BANNED.test(this.names[nm[e]])))) { this.ban[e] = 1; this.risk[e] = 1; }
+    if (c && (s >= 50 || (c === 5 && s >= 45) || (c >= 4 && BANNED.test(this.names[nm[e]])))) { this.ban[e] = 1; this.risk[e] = 1; }
     if (this.risk[e] >= .7) this.hot[this.ea[e]] = this.hot[this.eb[e]] = 1;
     const p = this.pts[e], n = p.length; let i = 1, j = n - 2;
     while (i < n - 1 && dist(p[0], p[i]) < 22) i++; while (j > 0 && dist(p[n - 1], p[j]) < 22) j--;
@@ -148,16 +151,16 @@ GP.safety = function (arcs) {
     } else if (l > 60) run = 0;
   }
   const f = main / (L || 1), t = top / (L || 1);
-  const grade = ban > 150 || f > .32 || longest > 3000 || t > .14 ? 'D' : f > .18 || longest > 1700 || top > 1200 ? 'C' : f > .07 || main > 1500 || longest > 650 || top > 300 ? 'B' : 'A';
+  const grade = ban > 150 || f > .32 || longest > 3400 || t > .14 ? 'D' : f > .18 || longest > 1700 || top > Math.max(1200, L * .025) ? 'C' : f > .07 || main > Math.max(1500, L * .04) || longest > 650 || top > Math.max(300, L * .006) ? 'B' : 'A';
   const worst = [...by.values()].filter(b => b.meters > 60).sort((a, b) => b.score - a.score).slice(0, 4).map(b => { const p = this.pts[b.e], q = p[p.length >> 1]; return { name: b.name, meters: Math.round(b.meters), why: why(this, b.e), lat: q[0], lon: q[1] }; });
   return { grade, mainMeters: Math.round(main), longestMainMeters: Math.round(longest), worst };
 };
 
 /* cost of riding each road, given what this rider wants today */
 GP.costs = function (o) {
-  const { E, len, cls, flag, risk, ban, wat, grn, up, dn } = this, c = new Float32Array(2 * E), p = o.pref;
+  const { E, len, cls, flag, spd, risk, ban, wat, grn, up, dn } = this, c = new Float32Array(2 * E), p = o.pref;
   for (let e = 0; e < E; e++) {
-    const k = risk[e]; let m = 1 + p.quiet * (k < .3 ? k * .5 : k < .7 ? .15 + (k - .3) * 1.5 : .75 + (k - .7) * 9);
+    const k = risk[e]; let m = 1 + p.quiet * (k < .3 ? k * .5 : k < .7 ? .15 + (k - .3) * 1.5 : .75 + (k - .7) * 9 + (spd[e] >= 45 ? 2 : 0));
     m -= .42 * p.water * wat[e] + .22 * p.green * grn[e] + (cls[e] === 0 ? .30 * p.path : 0);
     if (flag[e] & 2) m = m * (o.paved ? 9 : 1.35) + (o.paved ? 3 : 0); if (flag[e] & 16) m += .15;
     m = Math.max(.42, m); if (ban[e]) m = 30;
@@ -168,10 +171,11 @@ GP.costs = function (o) {
   }
   return c;
 };
+const TURN_M = 420;                               // he'd ride this much farther to skip a turn
 /* what a junction costs: turning, changing street, lights, and lefts on or across busy roads */
 GP.turn = function (p, a) {
   const n = this.from(a), t = ((this.bi[a] - this.bo[p] + 540) % 360) - 180, x = Math.abs(t); let c = this.sig[n] ? 40 : 0;
-  if (x > 150) c += 400; else if (x > 42) c += 230; else if (this.nm[a >> 1] !== this.nm[p >> 1]) c += 25;
+  if (x > 150) c += 600; else if (x > 42) c += TURN_M; else if (this.nm[a >> 1] !== this.nm[p >> 1]) c += x > 22 ? 110 : 40;
   if (this.hot[n] && !this.sig[n]) c += t < -42 ? 160 : 50;
   return c;
 };
@@ -179,7 +183,7 @@ GP.turn = function (p, a) {
 GP.path = function (s, t, C, used, first = -1, prevUsed) {
   if (s === t) return [];
   const { D, P, S, hk, hv, head, adj, raw, eb, ea } = this, st = ++this.stamp, goal = raw.nodes[t], kx = KY * Math.cos(goal[0] * D2R) * 1.0034, done = this.done, cap = hk.length - 2;
-  const H = n => { const q = raw.nodes[n]; return .4 * Math.hypot((q[0] - goal[0]) * KY, (q[1] - goal[1]) * kx); };
+  const hw = this.hw || .4, H = n => { const q = raw.nodes[n]; return hw * Math.hypot((q[0] - goal[0]) * KY, (q[1] - goal[1]) * kx); };
   let n = 0, end = -1;
   const push = (k, v) => { if (n > cap) return; let i = n++; while (i) { const p = (i - 1) >> 1; if (hk[p] <= k) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; } hk[i] = k; hv[i] = v; };
   const pop = () => { const r = hv[0], k = hk[--n], v = hv[n]; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && hk[c + 1] < hk[c]) c++; if (hk[c] >= k) break; hk[i] = hk[c]; hv[i] = hv[c]; i = c; } hk[i] = k; hv[i] = v; return r; };
@@ -362,6 +366,57 @@ GP.retrace = function (pts, ridden) {
   return Math.abs(d.meters / m.meters - 1) < .03 && far(L, pts) < .02 && far(pts, L) < .02 ? d : null;
 };
 
+/* ---------- plans that change mid-ride ---------- */
+/* the road he is on and which way he is going along it: {a: arc, back: metres of it already behind him} */
+GP.facing = function (p, hd) {
+  const e = this.edgeNear(p, 45); if (e < 0) return null; const q = this.pts[e]; let b = 1e9, at = 0, L = 0, dir = 0;
+  for (let i = 1; i < q.length; i++) { const d = segDist(p, q[i - 1], q[i]), l = dist(q[i - 1], q[i]); if (d < b) { b = d; dir = brg(q[i - 1], q[i]); const x = dist(q[i - 1], p); at = L + Math.min(l, Math.sqrt(Math.max(0, x * x - d * d))); } L += l; }
+  at *= this.len[e] / (L || 1); const o = [2 * e, 2 * e + 1].filter(a => this.legal(a)).map(a => ({ a, back: a & 1 ? this.len[e] - at : at, off: hd == null ? 0 : Math.abs(((hd - dir - (a & 1 ? 180 : 0) + 900) % 360) - 180) }));
+  return o.sort((x, y) => x.off - y.off);
+};
+/* start a described route part way along its first road */
+GP.clip = function (d, m) {
+  if (!(m > 1)) return d; const p = decodeLine(d.line), k = lineLen(p) / (d.meters || 1); let L = 0, i = 1; m = Math.min(m, d.meters - 1); while (i < p.length - 1 && L + dist(p[i - 1], p[i]) < m * k) L += dist(p[i - 1], p[i++]);
+  const w = dist(p[i - 1], p[i]) || 1, t = clamp((m * k - L) / w, 0, 1), at = [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t], cues = d.cues.filter(c => c.t !== 'start' && c.d > m).map(c => ({ ...c, d: c.d - m })), was = [...d.cues].reverse().find(c => c.d <= m);
+  return { ...d, clipped: m, meters: d.meters - m, line: encodeLine([at, ...p.slice(i)]), cues: [{ d: 0, t: 'start', name: was ? was.name : '', at }, ...cues], prof: { d: d.prof.d.map(v => Math.max(0, Math.round(v - m))), z: d.prof.z } };
+};
+/* from where he is, facing the way he faces, to a junction. Turning round on the spot is allowed but costs half a mile. */
+GP.legFrom = function (at, t, C, used, extra = () => 0) {
+  let best = null; for (const [i, f] of at.entries()) { const n = this.to(f.a), l = n === t ? [] : this.path(n, t, C, used, f.a); if (!l) continue; const last = l.length ? l[l.length - 1] : f.a; let c = (i || f.off > 110 ? 850 : 0) + C[f.a] * (1 - f.back / this.len[f.a >> 1]) + extra(last), p = f.a; for (const a of l) { c += C[a] + this.turn(p, a); p = a; } if (!best || c < best.c) best = { c, arcs: [f.a, ...l], back: f.back, round: f.off > 110 }; } return best;
+};
+/* he left the route: the least bother to get back on it further along, never by simply turning him round if going on is as good */
+GP.reroute = function (o) {
+  const { p, hd, arcs, along = 0, cost: C, ridden } = o, at = this.facing(p, hd); if (!at || !at.length || !arcs || !arcs.length) return null; this.hw = .4;
+  const cum = [0]; for (const a of arcs) cum.push(cum[cum.length - 1] + this.len[a >> 1]); const total = cum[arcs.length], left = total - along, reach = along + clamp(left * .25, 1200, 5000), at0 = []; let last = -1e9;
+  for (let i = 0; i < arcs.length; i++) if (cum[i] > along + 40 && cum[i] <= reach && cum[i] - last >= (reach - along) / 16) { at0.push(i); last = cum[i]; } if (left < 1500 || !at0.length) at0.push(arcs.length);
+  let best = null; for (const i of at0) { const n = i < arcs.length ? this.from(arcs[i]) : this.to(arcs[arcs.length - 1]), l = this.legFrom(at, n, C, null, a => i < arcs.length ? this.turn(a, arcs[i]) : 0); if (!l) continue; const c = l.c + (cum[i] - along); if (!best || c < best.c) best = { ...l, c, i }; }
+  if (!best) return null; const d = this.clip(this.describe([...best.arcs, ...arcs.slice(best.i)], ridden), best.back); d.skipped = cum[best.i] - along; d.round = best.round; return d;
+};
+/* he wants to carry on his own way: a fresh route home from here, about `miles` long, on roads he hasn't just ridden */
+GP.onward = function (o) {
+  const { p, hd, to, miles, cost: C, ridden, been = [], pick = 0 } = o, at = this.facing(p, hd), end = this.nodeNear(to.lat, to.lon); if (!at || !at.length || end < 0) return null; this.hw = .4;
+  const N = this.raw.nodes, E = N[end], M = miles * MI, kx = KY * Math.cos(p[0] * D2R) * 1.0034, h0 = hd == null ? brg(p, E) : hd, used = new Uint8Array(this.E), out = []; for (const e of been) used[e] = 1;
+  const run = (th, scale) => {
+    const v = r => [p[0] + Math.cos(th * D2R) * r / KY, p[1] + Math.sin(th * D2R) * r / kx]; let lo = 0, hi = M; for (let i = 0; i < 20; i++) { const r = (lo + hi) / 2; r + dist(v(r), E) < M * scale ? lo = r : hi = r; } const n = this.nodeNear(...v(lo), 3); if (n < 0 || n === end) return null;
+    const a = this.legFrom(at, n, C, used); if (!a) return null; const u = used.slice(); for (const x of a.arcs) u[x >> 1] = 1; const b = this.path(n, end, C, u, a.arcs[a.arcs.length - 1]); if (!b) return null;
+    const arcs = this.trim([...a.arcs, ...b], new Set()), L = this.length(arcs) - a.back; if (!arcs.length || arcs[0] !== a.arcs[0]) return null; let c = 0, twice = 0, spin = a.round ? 1 : 0; for (let i = 1; i < arcs.length; i++) if (Math.abs(((this.bi[arcs[i]] - this.bo[arcs[i - 1]] + 540) % 360) - 180) > 145) spin++; const s = new Set(); for (const x of arcs) { c += C[x]; const e = x >> 1; if (s.has(e) || used[e]) twice += this.len[e]; s.add(e); }
+    return { arcs, back: a.back, round: a.round, spin, L, th, v: spin * 4 + Math.abs(L - M) / M * 7 + c / (L || 1) * .7 + twice / (L || 1) * 3 - Math.cos((th - h0) * D2R) * .5 };
+  };
+  if (M > dist(p, E) * 1.35) for (const da of [0, 30, -30, 60, -60, 95, -95, 135, -135]) { let r = run(h0 + da, .78); if (r && Math.abs(r.L - M) > M * .08) r = [r, run(h0 + da, clamp(.78 * M / r.L, .3, .98))].filter(Boolean).sort((a, b) => a.v - b.v)[0]; if (r) out.push(r); }
+  out.sort((a, b) => a.v - b.v); const far = []; for (const r of out) if ((!r.spin || out.every(q => q.spin)) && far.every(q => Math.cos((q.th - r.th) * D2R) < .92)) far.push(r); let g = far.length ? far[pick % far.length] : null;
+  if (!g || g.L > M * 1.6) { const l = this.legFrom(at, end, C, used); if (!l) return null; g = l; } return { ...this.clip(this.describe(g.arcs, ridden), g.back), round: g.round };
+};
+/* by way of a pinned spot, then home a different way */
+GP.byWay = function (o) {
+  const { p, hd, spot, to, cost: C, ridden } = o, at = this.facing(p, hd), n = this.nodeNear(spot.lat, spot.lon), end = this.nodeNear(to.lat, to.lon); if (!at || !at.length || n < 0 || end < 0) return null; this.hw = .4;
+  const a = this.legFrom(at, n, C, null); if (!a) return null; const used = new Uint8Array(this.E); for (const x of a.arcs) used[x >> 1] = 1; const b = n === end ? [] : this.path(n, end, C, used, a.arcs[a.arcs.length - 1]) || this.path(n, end, C, used); return b && { ...this.clip(this.describe([...a.arcs, ...b], ridden), a.back), round: a.round };
+};
+/* ground height every 90 m along a ridden line, for climbing mile by mile */
+GP.heights = function (pts) {
+  const o = { d: [], z: [] }; let L = 0, c = 0; for (let i = 1; i < pts.length; i++) { const d = dist(pts[i - 1], pts[i]); c += d; L += d; if (c > 90 || !o.d.length) { c = 0; const e = this.edgeNear(pts[i], 60); if (e >= 0) { const q = this.elev[e], a = this.raw.nodes[this.ea[e]], b = this.raw.nodes[this.eb[e]], x = dist(pts[i], a), y = dist(pts[i], b); o.d.push(L); o.z.push(q[Math.round(x / (x + y || 1) * (q.length - 1))]); } } }
+  o.z = o.z.map((_, i) => { const w = o.z.slice(Math.max(0, i - 1), i + 2); return w.reduce((t, v) => t + v, 0) / w.length; }); o.L = L; return o;
+};
+
 /* ---------- finding loops ---------- */
 const MOOD = { water: { pref: { water: 1.5 }, f: ['water', 1.0] }, quiet: { pref: { quiet: .9 }, f: ['quiet', .8] }, green: { pref: { green: 1.8 }, f: ['green', .9] }, path: { pref: { path: 1.8 }, f: ['path', 1.0] }, flat: { pref: { climb: 22 }, f: ['hills', -.9] }, hills: { pref: { climb: -14 }, f: ['hills', .9] }, fresh: { pref: {}, f: ['fresh', .7] } };
 GP.prefs = function (T, moods) {
@@ -380,8 +435,26 @@ GP.spots = function (paved) {
   const o = []; for (const c of m.values()) { if (!c.best.size || c.len < 150) continue; let b = -1, s = -1e9; for (const [v, x] of c.best) if (x > s) { s = x; b = v; } o.push({ n: b, ll: this.raw.nodes[b], water: Math.min(1, c.water / 900), green: Math.min(1, c.green / 1500), path: Math.min(1, c.path / 600), climb: Math.min(1, c.climb / c.len * 18) }); }
   return this[key] = o;
 };
+/* a town or neighbourhood he can ask for: its pleasant junctions, best first, and which nodes count as being there */
+GP.zone = function (a, r = 1300) {
+  const key = a.lat.toFixed(4) + a.lon.toFixed(4); this.zones = this.zones || new Map(); if (this.zones.has(key)) return this.zones.get(key);
+  const c = [a.lat, a.lon], has = new Uint8Array(this.N), all = []; for (const n of new Set(this.near(this.ngrid, a.lat, a.lon, Math.ceil(r / 200)))) { const d = dist(c, this.raw.nodes[n]); if (d > r) continue; has[n] = 1; if (this.deg[n] < 3) continue; let s = -d / r * .8, w = 0; for (let i = this.head[n]; i < this.head[n + 1]; i++) { const e = this.adj[i] >> 1; s -= this.risk[e] * .35; w++; if (this.cls[e] === 3 || this.cls[e] === 2) s += .1; } all.push([s, n]); }
+  const z = all.length < 5 ? null : { has, nodes: all.sort((p, q) => q[0] - p[0]).slice(0, 14).map(p => p[1]) }; this.zones.set(key, z); return z;
+};
+/* the shortest way round a handful of places and back (cheapest insertion, then uncrossing) */
+GP.ring = function (home, nodes) {
+  const P = n => this.raw.nodes[n], d = (a, b) => dist(P(a), P(b)); let r = [home, home];
+  for (const n of nodes.slice().sort((a, b) => d(home, b) - d(home, a))) { let at = 1, bd = Infinity; for (let i = 1; i < r.length; i++) { const x = d(r[i - 1], n) + d(n, r[i]) - d(r[i - 1], r[i]); if (x < bd) { bd = x; at = i; } } r.splice(at, 0, n); }
+  for (let go = r.length > 4, t = 0; go && t < 12; t++) { go = false; for (let i = 1; i < r.length - 2; i++) for (let j = i + 1; j < r.length - 1; j++) if (d(r[i - 1], r[j]) + d(r[i], r[j + 1]) < d(r[i - 1], r[i]) + d(r[j], r[j + 1]) - 1) { r = [...r.slice(0, i), ...r.slice(i, j + 1).reverse(), ...r.slice(j + 1)]; go = true; } }
+  let len = 0; for (let i = 1; i < r.length; i++) len += d(r[i - 1], r[i]); return { list: r.slice(1, -1), len };
+};
+/* the towns he can pick from: only ones with roads to ride, nearest first */
+GP.areas = function (towns, from) {
+  const o = []; for (const t of towns.filter(t => (t[0] <= 2 || KNOWN.test(t[1])) && !/\//.test(t[1])).sort((a, b) => a[0] - b[0])) { const p = [t[2], t[3]]; if (o.some(q => q.name === t[1] || dist(p, [q.lat, q.lon]) < 450) || !this.zone({ lat: t[2], lon: t[3] })) continue; o.push({ name: t[1], lat: t[2], lon: t[3], miles: dist(from, p) / MI }); }
+  return o.filter(a => a.miles > .8).sort((a, b) => a.miles - b.miles);
+};
 GP.loops = function (o) {
-  const { lat, lon, miles, moods = [], seed = 1, taste, mem, paved = true, avoidSig = [], tries = 72, budget = 2200 } = o, t0 = Date.now(), D = miles * MI;
+  const { lat, lon, miles, moods = [], seed = 1, taste, mem, paved = true, avoidSig = [], areas = [], tries = 72 } = o, t0 = Date.now(), D = miles * MI, budget = (o.budget || 2200) * (miles > 30 ? Math.min(2, 1 + (miles - 30) / 50) : 1); this.hw = miles > 20 ? .62 : .4;
   const home = this.nodeNear(lat, lon); if (home < 0) return { error: 'far' };
   const H = this.raw.nodes[home], T = taste, pref = this.prefs(T, moods), kx = KY * Math.cos(H[0] * D2R) * 1.0034, cands = [];
   const aff = mem && Float32Array.from(mem.aff); if (aff && moods.includes('fresh')) for (let e = 0; e < this.E; e++) if (mem.ridden[e] && aff[e] > -2) aff[e] -= .8;
@@ -395,41 +468,64 @@ GP.loops = function (o) {
   // attractors within reach, valued by what the rider wants
   const reach = D / 2.35, want = { water: Math.max(0, .15 + pref.water), green: Math.max(0, .1 + pref.green * .6), path: Math.max(0, .15 + pref.path), climb: clamp(-pref.climb / 7, 0, 2) };
   const pool = this.spots(paved).map(s => ({ ...s, d: dist(H, s.ll), v: s.water * want.water + s.green * want.green + s.path * want.path + (s.climb - .45) * want.climb - s.climb * clamp((pref.climb - 9) / 9, 0, 1.4) + (aff && this.hatedAt(s.n, aff) ? -3 : 0) })).filter(s => s.d > Math.min(500, D * .06) && s.d < reach && s.v > .1);
-  pool.sort((a, b) => b.v - a.v); const top = pool.slice(0, 260), wsum = top.reduce((t, s) => t + (s.w = s.v ** 1.6), 0);
+  pool.sort((a, b) => b.v - a.v);
+  // a few from each part of the map, so one great bike path can't claim every long ride
+  const cell = Math.max(1200, D / 22), tally = new Map(), top = pool.filter(s => { const k = Math.floor((s.ll[0] - H[0]) * KY / cell) * 1000 + Math.floor((s.ll[1] - H[1]) * kx / cell), n = tally.get(k) || 0; tally.set(k, n + 1); return n < 4; }).slice(0, 320), wsum = top.reduce((t, s) => t + (s.w = s.v ** 1.6), 0);
   const themed = moods.includes('water') || moods.includes('path') || moods.includes('green');
   const draw = () => { let x = rnd() * wsum; for (const s of top) if ((x -= s.w) <= 0) return s; return top[top.length - 1]; };
+  // the compass directions that have somewhere to go (no use aiming at the Sound), in a shuffled order
+  const wayOf = ll => Math.atan2((ll[1] - H[1]) * kx, (ll[0] - H[0]) * KY), room = new Array(8).fill(0); for (const s of top) if (s.d > reach * .35) room[Math.round(wayOf(s.ll) / (Math.PI / 4) + 8) % 8]++;
+  const open = room.map((n, i) => [i * Math.PI / 4, n]).filter(x => x[1] >= Math.max(4, Math.max(...room) * .3)).map((x, i) => [x[0], hash(i, seed * 3 + 11)]).sort((a, b) => a[1] - b[1]).map(x => x[0]), aim = k => !open.length ? k * 2.4 : k % 3 ? open[(k - (k / 3 | 0)) % open.length] : open[0];
   const trio = (stop, scale, k) => {              // attractors that make a round trip of about the right length
     let best = null, bs = -1e9; const nv = Math.min(5, 2 + (k % 3 === 2) + (themed && D > 9000 ? k % 3 : 0));
     for (let i = 0; i < 220; i++) {
       const v = stop >= 0 ? [{ n: stop, ll: this.raw.nodes[stop], v: 0, d: dist(H, this.raw.nodes[stop]) }, draw()] : [draw(), draw()]; while (v.length < nv) v.push(draw()); if (new Set(v.map(s => s.n)).size < v.length) continue;
       const a = v.map(s => Math.atan2((s.ll[1] - H[1]) * kx, (s.ll[0] - H[0]) * KY)); let cx = 0, cy = 0; a.forEach(t => { cx += Math.cos(t); cy += Math.sin(t); }); const mid = Math.atan2(cy, cx), ord = v.map((s, j) => [s, ((a[j] - mid) / D2R + 540) % 360 - 180]).sort((p, q) => p[1] - q[1]).map(p => p[0]);
       let per = ord[0].d + ord[ord.length - 1].d, tight = 0; for (let j = 1; j < ord.length; j++) { const g = dist(ord[j - 1].ll, ord[j].ll); per += g; if (g < D * .06) tight++; }
-      const s = v.reduce((t, q) => t + q.v, 0) / v.length * 1.4 - Math.abs(per * scale - D) / D * 9 - tight * (nv > 3 ? .2 : .5) + rnd() * .4; if (s > bs) { bs = s; best = ord.map(q => q.n); }
+      const s = v.reduce((t, q) => t + q.v, 0) / v.length * 1.4 - Math.abs(per * scale - D) / D * 9 - tight * (nv > 3 ? .2 : .5) + rnd() * .4 + (moods.length ? .5 : 2) * Math.cos(mid - aim(k)); if (s > bs) { bs = s; best = ord.map(q => q.n); }
     } return best;
   };
-  const fixed = o.via ? [this.nodeNear(o.via.lat, o.via.lon)] : null; if (fixed && fixed[0] < 0) return { error: 'far' };
+  // places he asked for: every loop has to touch all of them
+  const via = o.via ? this.nodeNear(o.via.lat, o.via.lon) : -1; if (o.via && via < 0) return { error: 'far' };
+  const zones = areas.map(a => this.zone(a)).filter(Boolean); if (zones.length < areas.length) return { error: 'far' };
+  const asked = zones.length > 0 || via >= 0, ringOf = v => this.ring(home, v);
+  let must = null, swell = 1.32;
+  if (asked) {
+    must = k => { const v = zones.map((z, i) => z.nodes[k ? Math.floor(hash(k * 7 + i, seed) ** 1.6 * z.nodes.length) : 0]); if (via >= 0) v.push(via); return [...new Set(v)].filter(n => n !== home); };
+    let least = Infinity; for (let k = 0; k < 3; k++) { const v = ringOf(must(k)); if (!v.list.length) { least = 0; break; } const a = this.through([home, ...v.list, home], C[k], new Set(v.list)); if (a) { const L = this.length(a); if (L < least) { least = L; swell = clamp(L / v.len, 1.05, 2); } } }
+    if (least > D * 1.1) return { error: 'short', need: Math.ceil(least / MI / 1.04) };
+  }
   let cafes = [];
-  if (!fixed && moods.includes('coffee')) { const all = this.stops.filter(s => s[0] === 'c').map(s => ({ s, d: dist(H, [s[2], s[3]]) })); cafes = all.filter(x => x.d * 1.3 > D * .14 && x.d * 1.3 < D * .42).map(x => ({ ...x, k: hash(x.s[4], seed) + pull(x.s[4]) * .5 - (/dunkin|starbucks|tim horton|mcdonald/i.test(x.s[1]) ? .6 : 0) })).sort((a, b) => b.k - a.k).slice(0, 18); if (!cafes.length) cafes = all.filter(x => x.d * 2.6 < D).sort((a, b) => b.d - a.d).slice(0, 6); }
-  const GR = { A: 0, B: .35, C: 1.2, D: 9 }, seenLoop = new Set();
+  if (via < 0 && moods.includes('coffee')) { const all = this.stops.filter(s => s[0] === 'c').map(s => ({ s, d: dist(H, [s[2], s[3]]) })); cafes = all.filter(x => x.d * 1.3 > D * .14 && x.d * 1.3 < D * .42).map(x => ({ ...x, k: hash(x.s[4], seed) + pull(x.s[4]) * .5 - (/dunkin|starbucks|tim horton|mcdonald/i.test(x.s[1]) ? .6 : 0) })).sort((a, b) => b.k - a.k).slice(0, 18); if (!cafes.length) cafes = all.filter(x => x.d * 2.6 < D).sort((a, b) => b.d - a.d).slice(0, 6); }
+  const GR = { A: 0, B: .3, C: 2.2, D: 9 }, seenLoop = new Set();
   const add = c => {
     const id = Math.round(c.L) + ':' + c.arcs[c.arcs.length >> 1]; if (seenLoop.has(id)) return null; seenLoop.add(id);
     Object.assign(c, this.quick(c.arcs, mem && mem.ridden)); if (c.overlap > .5) return null;
     c.pred = predict(T, c.feat); c.set = new Set(c.arcs.map(a => a >> 1)); c.safe = this.safety(c.arcs); let s = c.pred.raw, af = 0;
     for (const m of moods) { const q = MOOD[m]; if (q) s += q.f[1] * clamp((c.feat[q.f[0]] - NORM[q.f[0]][0]) / NORM[q.f[0]][1], -3, 5); }
     if (aff) { for (const e of c.set) af += aff[e] * this.len[e]; s += clamp(af / c.L, -1, .5); }
-    s -= 8 * Math.max(0, c.off - .03) + (c.off > .08 ? 2 : 0) + 4.5 * Math.max(0, c.overlap - .06) + (paved ? 4 : .5) * c.feat.dirt + GR[c.safe.grade] + (moods.length ? .35 : .7) * Math.max(0, c.tpm - (D < 11000 ? 2.2 : 1.6)) + 2.5 * c.feat.main; c.score = s; cands.push(c); return c;
+    s -= 8 * Math.max(0, c.off - .03) + (c.off > .08 ? 2 : 0) + 4.5 * Math.max(0, c.overlap - .06) + (paved ? 4 : .5) * c.feat.dirt + GR[c.safe.grade] + (moods.length ? .55 : 1.1) * Math.max(0, c.tpm - (D < 11000 ? 1.6 : 1)) + 2.5 * c.feat.main; c.score = s; cands.push(c); return c;
   };
   let ran = 0; const near = D > 25 * MI ? .05 : .04;
   let best = null;
   const go = (vias, stop, cost, win) => {
-    let arcs = this.through([home, ...vias, home], cost, stop >= 0 ? new Set([stop]) : undefined); if (!arcs || arcs.length < 4) return null;
-    arcs = this.relax(arcs, vias.filter(v => v !== stop), cost, win); ran++; const L = this.length(arcs), off = Math.abs(L - D) / D; if (!best || off < best.off) best = { arcs, off, L, vias, stop, cost }; return L;
+    const keep = new Set([stop, via].filter(v => v >= 0));
+    let arcs = this.through([home, ...vias, home], cost, keep); if (!arcs || arcs.length < 4) return null;
+    arcs = this.relax(arcs, vias.filter(v => !keep.has(v)), cost, win); ran++; const L = this.length(arcs), off = Math.abs(L - D) / D; if (!zones.every(z => arcs.some(a => z.has[this.from(a)]))) return L; if (!best || off < best.off) best = { arcs, off, L, vias, stop, cost }; return L;
   };
   for (let k = 0; k < tries && Date.now() - t0 < budget * (cands.length < 3 ? 2 : cands.length < 14 ? .6 : .42); k++) {
-    const stop = fixed ? fixed[0] : cafes.length ? cafes[k % cafes.length].s[4] : -1;
+    const stop = cafes.length ? cafes[k % cafes.length].s[4] : -1;
     const pulls = top.length > 6 && (stop < 0 ? k % 4 !== 1 : k % 2 === 0), cost = C[k % 3]; best = null;
     const attempt = vias => go(vias, stop, cost, pulls ? 450 : clamp(D * .06, 250, 1600));
-    if (pulls) { let sc = 1.32; for (let it = 0; it < 4; it++) { const v = trio(stop, sc, k); if (!v) break; const L = attempt(v); if (!L || best.off < near) break; let per = 0, p = H; for (const n of v) { per += dist(p, this.raw.nodes[n]); p = this.raw.nodes[n]; } per += dist(p, H); sc = clamp(sc * .4 + L / per * .6, 1.05, 2.2); } }
+    if (asked) {                                    // his places first, then nice detours until it's long enough
+      const base = must(k); if (stop >= 0 && !base.includes(stop)) base.push(stop); let sc = swell;
+      for (let it = 0; it < 4; it++) {
+        let pick = null, bs = -1e9; const bare = ringOf(base), room = D - bare.len * sc, most = room < D * .1 || !top.length ? 0 : room < D * .3 ? 1 : 1 + (k + it) % 3;
+        for (let i = 0; i < (most ? 120 : 1); i++) { const x = []; for (let j = 0; j < most; j++) x.push(draw()); const v = ringOf([...new Set([...base, ...x.map(s => s.n)])]), s = (most ? x.reduce((t, q) => t + q.v, 0) / most * 1.2 : 0) - Math.abs(v.len * sc - D) / D * 10 + rnd() * .5; if (s > bs) { bs = s; pick = v; } }
+        if (!pick.list.length) break; const L = attempt(k % 2 ? pick.list.slice().reverse() : pick.list); if (!L || (best && best.off < near)) break; sc = clamp(sc * .4 + L / pick.len * .6, 1.02, 2.4);
+      }
+    }
+    else if (pulls) { let sc = 1.32; for (let it = 0; it < 4; it++) { const v = trio(stop, sc, k); if (!v) break; const L = attempt(v); if (!L || (best && best.off < near)) break; let per = 0, p = H; for (const n of v) { per += dist(p, this.raw.nodes[n]); p = this.raw.nodes[n]; } per += dist(p, H); sc = clamp(sc * .4 + L / per * .6, 1.05, 2.2); } }
     else {
       const th = (k * 137.508 + hash(seed, 5) * 360) * D2R, phi = [24, 38, 52][k % 3] * D2R, three = k % 8 === 5; let lo = 0, hi = Infinity, r = D / (1.32 * (2 + 2 * Math.sin(phi) + (three ? .25 : 0)));
       if (stop >= 0) r = Math.max(300, (D / 1.32 - dist(H, this.raw.nodes[stop])) * .52);
@@ -437,7 +533,7 @@ GP.loops = function (o) {
         let vias;
         if (stop >= 0) { const q = this.raw.nodes[stop], a = Math.atan2((q[1] - H[1]) * kx, (q[0] - H[0]) * KY), off = (k % 4 < 2 ? 1 : -1) * [35, 60, 90, 125][(k >> 2) % 4] * D2R, x = spot(a + off, r, k); if (x < 0) break; vias = k % 4 < 2 ? [stop, x] : [x, stop]; }
         else { vias = three ? [spot(th - phi, r * .85, k), spot(th, r * 1.12, k + 100), spot(th + phi, r * .85, k + 200)] : [spot(th - phi, r, k), spot(th + phi, r, k + 100)]; if (vias.some(v => v < 0)) break; }
-        const L = attempt(vias); if (!L || best.off < near) break; if (L > D) hi = Math.min(hi, r); else lo = Math.max(lo, r);
+        const L = attempt(vias); if (!L || (best && best.off < near)) break; if (L > D) hi = Math.min(hi, r); else lo = Math.max(lo, r);
         let nr = r * clamp(D / L, .55, 1.7); if (nr <= lo || nr >= hi) nr = hi < Infinity ? (lo + hi) / 2 : lo * 1.2; if (Math.abs(nr - r) < 25) break; r = nr;
       }
     }
@@ -445,9 +541,10 @@ GP.loops = function (o) {
   }
   if (!cands.length) return { routes: [], ran, tried: 0, ms: Date.now() - t0 };
   // polish: nudge the most promising loops one waypoint at a time and keep what gets better
-  const elite = cands.slice().sort((a, b) => b.score - a.score).slice(0, 8);
+  const ctr = c => c.ctr || (c.ctr = c.arcs.reduce((t, a) => { const n = this.raw.nodes[this.from(a)], l = this.len[a >> 1] / c.L; t[0] += n[0] * l; t[1] += n[1] * l; return t; }, [0, 0])), way = c => wayOf(ctr(c)), lean = aim(0), sector = c => Math.round(way(c) / (Math.PI / 4) + 8) % 8;
+  const ranked = cands.slice().sort((a, b) => b.score - a.score), quota = {}, elite = ranked.filter(c => { const k = asked ? 0 : sector(c); quota[k] = (quota[k] || 0) + 1; return quota[k] <= (asked ? 8 : Math.cos(k * Math.PI / 4 - lean) > .6 ? 4 : 2); });
   for (let k = 0, miss = 0; Date.now() - t0 < budget * .92 && k < 500 && miss < 160; k++) {
-    const c = elite[Math.floor(rnd() ** 1.5 * elite.length)], v = c.vias.slice(), x = rnd(), i = Math.floor(rnd() * v.length), fixedVia = v[i] === c.stop; let p = -1;
+    const c = elite[Math.floor(rnd() ** 1.5 * elite.length)], v = c.vias.slice(), x = rnd(), i = Math.floor(rnd() * v.length), fixedVia = v[i] === c.stop || v[i] === via; let p = -1;
     const at = this.raw.nodes[v[i]], rad = D * (.05 + rnd() * .14);
     if (x < .15 && v.length > 2 && !fixedVia) v.splice(i, 1);
     else {
@@ -455,25 +552,30 @@ GP.loops = function (o) {
       if (p < 0) { const th = rnd() * 6.283, la = at[0] + Math.cos(th) * rad / KY, lo = at[1] + Math.sin(th) * rad / kx, near = this.near(this.ngrid, la, lo, 1).filter(n => this.deg[n] > 2 && !(aff && this.hatedAt(n, aff))); if (near.length) p = near.reduce((b, n) => pull(n) > pull(b) ? n : b, near[Math.floor(rnd() * near.length)]); }
       if (p < 0) continue; if (x < .45 && v.length < 6 || fixedVia) v.splice(i + (rnd() < .5 ? 1 : 0), 0, p); else v[i] = p;
     }
-    best = null; miss++; if (!go(v, c.stop, c.cost, 450) || best.off > .16) continue; const n = add(best); if (n && n.score > c.score) { elite[elite.indexOf(c)] = n; miss = 0; }
+    best = null; miss++; if (!go(v, c.stop, c.cost, 450) || !best || best.off > .16) continue; const n = add(best); if (n && n.score > c.score) { elite[elite.indexOf(c)] = n; miss = 0; }
   }
   const lenOf = s => { let t = 0; for (const e of s) t += this.len[e]; return t; };
   const jac = (a, b) => { let i = 0; const [x, y] = a.size < b.size ? [a, b] : [b, a]; for (const e of x) if (y.has(e)) i += this.len[e]; return i / (Math.min(lenOf(a), lenOf(b)) || 1); };
-  if (o.debug) o.debug(cands);
+  if (o.debug) o.debug(cands, { lean, way, open });
   const old = avoidSig.map(a => new Set(a)); let ok3 = cands.filter(c => c.safe.grade !== 'D' && c.off <= .08); if (ok3.length < 3) ok3 = cands.filter(c => c.safe.grade !== 'D'); ok3.sort((a, b) => b.score - a.score);
   if (!ok3.length) return { routes: [], ran, tried: cands.length, ms: Date.now() - t0 };
   const picks = [], ok = (c, lim) => picks.every(p => jac(p.set, c.set) < lim) && old.every(s => jac(s, c.set) < .72);
   const take = (list, lim) => { const c = list.find(c => !picks.includes(c) && ok(c, lim)); if (c) picks.push(c); return c; };
+  // three loops should go three ways: each search leans toward one side of town, and the others look elsewhere
+  if (!asked) {                                    // lead with the best loop that way, unless it's clearly worse than the best anywhere
+    const slack = moods.length ? .3 : .6 + 3 / (1 + (T.count || 0) / 4), top = ok3[0].score; for (const c of ok3) if (Math.cos(way(c) - lean) > .7 && c.score > top - slack && (c.safe.grade !== 'C' || moods.length)) c.lead = slack; ok3.sort((a, b) => b.score + (b.lead || 0) - a.score - (a.lead || 0));
+  }
   take(ok3, 1) || picks.push(ok3[0]);
+  if (!asked && !moods.length) { const top = Math.max(...ok3.map(c => c.score)), slack = .6 + 3 / (1 + (T.count || 0) / 4); for (const w of open.slice(1)) { if (picks.length > 2) break; take(ok3.filter(c => Math.cos(way(c) - w) > .8 && c.score > top - slack && c.safe.grade !== 'C' && c.off <= .08 && picks.every(p => Math.cos(way(p) - way(c)) < .8)), .6); } }
   const fl = picks[0].score - 2.2, fits = moods.filter(m => MOOD[m]).map(m => { const [f, w] = MOOD[m].f, g = Math.sign(w), v = ok3.map(c => c.feat[f] * g).sort((a, b) => b - a); return [f, g, v[Math.floor(v.length * .4)]]; });
   const good = ok3.filter(c => c.score > fl && fits.every(([f, g, lim]) => c.feat[f] * g >= lim));   // alternates honour the moods too
-  const ctr = c => c.ctr || (c.ctr = c.arcs.reduce((t, a) => { const n = this.raw.nodes[this.from(a)], l = this.len[a >> 1] / c.L; t[0] += n[0] * l; t[1] += n[1] * l; return t; }, [0, 0]));
   const apart = list => list.filter(c => c.score > picks[0].score - 1.6 && picks.every(p => dist(ctr(p), ctr(c)) > D * .07));   // a different part of town, if it's nearly as good
-  take(apart(good), .4) || take(good, .4) || take(good, .6) || take(ok3, .8);
+  const other = list => asked ? [] : list.filter(c => c.score > Math.max(picks[0].score, ok3[0].score) - 3.2 && c.safe.grade !== 'C' && picks.every(p => Math.cos(way(p) - way(c)) < .6));   // a different direction altogether
+  if (picks.length < 2) take(other(good), .4) || take(apart(good), .4) || take(good, .4) || take(good, .6) || take(ok3, .8);
   const wild = good.slice().sort((a, b) => (b.feat.fresh * 1.2 + b.pred.sd * 1.5 + b.score * .7) - (a.feat.fresh * 1.2 + a.pred.sd * 1.5 + a.score * .7));
-  take(apart(wild), .4) || take(wild, .4) || take(wild, .6) || take(ok3, .8);
-  const routes = [], full = picks.map(c => { const d = this.describe(c.arcs, mem && mem.ridden); d.pred = predict(T, d.feat); d.cw = this.clockwise(c.arcs); const st = c.stop >= 0 && this.stops.find(s => s[4] === c.stop && s[0] === 'c'); if (st && !fixed) d.stop = { name: st[1], lat: st[2], lon: st[3] }; d.edges = [...c.set]; return d; });
-  if (!moods.length) full.sort((a, b) => b.pred.raw - GR[b.safety.grade] - (a.pred.raw - GR[a.safety.grade]));
+  if (picks.length < 3) take(other(wild), .4) || take(apart(wild), .4) || take(wild, .4) || take(wild, .6) || take(ok3, .8);
+  const routes = [], full = picks.map(c => { const d = this.describe(c.arcs, mem && mem.ridden); d.pred = predict(T, d.feat); d.cw = this.clockwise(c.arcs); const st = c.stop >= 0 && this.stops.find(s => s[4] === c.stop && s[0] === 'c'); if (st) d.stop = { name: st[1], lat: st[2], lon: st[3] }; d.edges = [...c.set]; return d; });
+  if (!moods.length && asked) full.sort((a, b) => b.pred.raw - GR[b.safety.grade] - (a.pred.raw - GR[a.safety.grade]));
   full.forEach((d, i) => { d.role = i === 0 ? 'best' : i === full.length - 1 && full.length > 2 ? 'wild' : 'alt'; routes.push(d); });
   return { routes, ran, tried: cands.length, ms: Date.now() - t0 };
 };
@@ -492,7 +594,7 @@ GP.reverse = function (arcs, cost) {
   return this.trim(out, new Set());
 };
 /* a name a local would recognise: the landmark or town you ride out to + the road or path that makes it */
-const KNOWN = /^(Orienta|Heathcote|Quaker Ridge|Wykagyl|City Island|Riverdale|Woodlawn|Old Greenwich|Cos Cob|Hartsdale|Valhalla|Byram|Glenville|Banksville|Throggs Neck|Fleetwood|Hawthorne|Thornwood|Chappaqua|Crestwood|Edgemont|Belle Haven|Fox Meadow|Springdale|Greenburgh)$/;
+const KNOWN = /^(Orienta|Heathcote|Quaker Ridge|Wykagyl|City Island|Riverdale|Woodlawn|Old Greenwich|Cos Cob|Hartsdale|Valhalla|Byram|Glenville|Banksville|Throggs Neck|Fleetwood|Hawthorne|Thornwood|Chappaqua|Crestwood|Edgemont|Belle Haven|Fox Meadow|Springdale|Greenburgh|Katonah|Bedford Hills|Yorktown Heights|North Greenwich|North Stamford|South Norwalk|Purdys|Greens Farms)$/;
 const DULL = /^(Long Ridge|Turn of River|Milton|Philipse Manor|Greenville|Mount Pleasant|Noroton Heights|Scarborough|Riverside)$/;
 const LAND = { 'Playland Lake': 'Playland', 'Edith G. Read Wildlife Sanctuary': 'Playland', 'Rye Town Park': 'Rye Beach', 'Pelham Bay Park': 'Pelham Bay', 'Orchard Beach': 'Orchard Beach', 'Kensico Dam Plaza': 'Kensico Dam', 'Greenwich Point Park': 'Tod\u2019s Point', 'Rockefeller State Park Preserve': 'Rockefeller Preserve', 'Harbor Island Park': 'Harbor Island', 'Manor Park': 'Manor Park', 'Marshlands Conservancy': 'Marshlands', 'Five Islands Park': 'Five Islands', 'Saxon Woods Park': 'Saxon Woods', 'Kingsland Point Park': 'Sleepy Hollow', 'Van Cortlandt Park': 'Van Cortlandt Park', 'Byram Park': 'Byram', 'Silver Lake Preserve': 'Silver Lake', 'Tibbetts Brook Park': 'Tibbetts Brook', 'Binney Park': 'Old Greenwich', 'Hudson Park': 'Hudson Park', 'Cove Island Park': 'Cove Island', 'Cummings Park': 'Cummings Park' };
 GP.title = function (d, towns, used) {
