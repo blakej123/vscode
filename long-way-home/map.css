@@ -1,0 +1,36 @@
+/* Map surface, markers and controls. Colours arrive as --m-* variables from MapView.THEMES. */
+.mv{position:relative;overflow:hidden;background:var(--m-paper);font-family:Overpass,system-ui,sans-serif;touch-action:none;-webkit-tap-highlight-color:transparent}
+.mv.leaflet-container{font-family:Overpass,system-ui,sans-serif;background:var(--m-paper);outline-offset:-3px}
+.mv .leaflet-interactive{outline:none}
+.mv canvas.mv-ink{position:absolute;pointer-events:none;transform-origin:0 0;will-change:transform}
+.mv .leaflet-control-attribution{background:color-mix(in srgb,var(--m-land) 72%,transparent);color:var(--m-ink2);font:500 10.5px/1.5 Overpass,system-ui,sans-serif;padding:2px 7px 1px;border-radius:6px 0 0 0}
+.mv .leaflet-bottom{bottom:var(--mv-b,0);transition:bottom .25s}
+.mv .leaflet-top{top:var(--mv-t,0)}
+.mv .leaflet-right{right:var(--mv-r,0)}
+.mv .leaflet-left{left:var(--mv-l,0)}
+.mv .leaflet-bar{border:0;border-radius:12px;overflow:hidden;box-shadow:0 1px 2px #0004,0 4px 14px #0002}
+.mv .leaflet-bar a{width:44px;height:44px;line-height:46px;font-size:22px;font-weight:500;background:var(--m-chip);color:var(--m-ink);border-color:var(--m-casing)}
+.mv .leaflet-bar a:hover{background:var(--m-land)}
+.mv .leaflet-bar a.leaflet-disabled{color:var(--m-ink2);opacity:.45}
+
+.mk{display:block;background:none;border:0}
+.mk svg{display:block;overflow:visible}
+.mk:focus-visible{outline:3px solid var(--m-route);outline-offset:2px;border-radius:50%}
+.mk-home svg{filter:drop-shadow(0 1px 2px #0007)}
+/* stops: 44px targets round a small disc; a plain dot when zoomed out */
+.mk-stop{display:grid;place-items:center;cursor:pointer}
+.mk-stop i{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--c);color:var(--m-chip);box-shadow:0 0 0 2px var(--m-chip),0 2px 5px 1px #0005;transition:transform .15s}
+.mk-stop i svg{width:17px;height:17px}
+.mk-stop:hover i,.mk-stop:focus-visible i{transform:scale(1.16)}
+.mk-stop:focus-visible{outline-offset:-6px}
+.mk-c{--c:var(--m-coffee)}.mk-p{--c:var(--m-parkInk)}.mk-b{--c:var(--m-waterInk)}
+.mv.z-far .mk-stop i{width:11px;height:11px;box-shadow:0 0 0 1.5px var(--m-chip),0 1px 2px #0005}
+.mv.z-far .mk-stop i svg{display:none}
+.mk-num{display:grid!important;place-items:center;border-radius:50%;background:var(--m-chip);color:var(--m-routeInk);border:3px solid var(--m-route)!important;font:800 13px/1 Overpass,system-ui,sans-serif;padding-top:2px;box-shadow:0 1px 4px #0005;pointer-events:none!important}
+.mk-cur{border-radius:50%;background:var(--m-route);border:3px solid var(--m-chip)!important;box-shadow:0 0 0 1.5px var(--m-ink),0 2px 6px #0006;pointer-events:none!important}
+.mk-puck{pointer-events:none!important}
+.mk-puck b{position:absolute;inset:13px;border-radius:50%;background:var(--m-puck);border:3.5px solid #fff;box-shadow:0 0 0 1px #0002,0 2px 8px #0007}
+.mk-puck u{position:absolute;inset:13px;border-radius:50%;background:var(--m-puck);opacity:.4;animation:mvping 2.4s ease-out infinite}
+.mk-puck svg{position:absolute;inset:-8px;width:64px;height:64px}
+@keyframes mvping{from{transform:scale(1);opacity:.45}70%,to{transform:scale(2.7);opacity:0}}
+@media(prefers-reduced-motion:reduce){.mk-puck u{animation:none;opacity:0}.mk-stop i,.mv .leaflet-bottom{transition:none}}
