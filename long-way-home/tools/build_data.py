@@ -17,8 +17,9 @@ from scipy.sparse.csgraph import connected_components
 from collections import defaultdict, Counter
 
 SRC, OUT = sys.argv[1], sys.argv[2]
-W, S, E, N = -73.915, 40.815, -73.50, 41.165          # routable area
-CLIP = box(W - .03, S - .01, E + .03, N + .02)        # drawn area
+W, S, E, N = -73.975, 40.815, -73.22, 41.44           # routable area: room for a 100-mile day
+CORE = (-73.915, 40.815, -73.50, 41.165)              # every road is kept here; beyond it, dead ends are dropped
+CLIP = box(W - .012, S - .01, E + .015, N + .015)     # drawn area
 LAT0 = 40.98
 KX, KY = 111320 * math.cos(math.radians(LAT0)), 110950.
 rd = lambda t, cols=None: pq.read_table(f"{SRC}/{t}.parquet", columns=cols).to_pylist()
@@ -75,15 +76,18 @@ print("areas done")
 R = {"primary": 5, "secondary": 4, "tertiary": 3, "unclassified": 2, "residential": 1, "living_street": 1, "cycleway": 0,
      "path": 0, "footway": 0, "track": 0, "pedestrian": 0, "service": 2}
 BIKEY = {"bicycle", "vehicle"}
+# The source marks these public roads closed to everyone, which cuts off the whole island. They are open and rideable.
+OPEN = re.compile(r"^City Island (Avenue|Road|Bridge)$")
 def access(x):
     """(rideable, oneway, explicitly_bike)"""
     deny_all = deny_bike = yes = private = False; ow = 0
     for a in x["access_restrictions"] or []:
         w = a["when"] or {}; m = set(w.get("mode") or []); h = w.get("heading"); u = w.get("using") or w.get("recognized")
         t = a["access_type"]
+        if t == "denied" and w.get("vehicle"): continue       # a truck limit (low bridge, weight), not a closure: bikes go through
         if t == "denied":
             if h and (not m or m & BIKEY): ow = 1 if h == "backward" else -1
-            elif not h and not m: deny_all = True
+            elif not h and not m: deny_all = not OPEN.match(name(x))
             elif not h and m & BIKEY: deny_bike = True
         elif "bicycle" in m and not h: yes = True
         if u and t == "allowed" and not m: private = True
@@ -110,6 +114,7 @@ for x in rows:
     if c == "footway" and x["subclass"] in ("sidewalk", "crosswalk") and not yes: continue
     b = g.bounds
     if b[0] < W or b[1] < S or b[2] > E or b[3] > N: continue
+    if b[0] < -73.915 and b[1] < 41.15: continue           # the Hudson's far shore, until the river bends west
     if b[0] < -73.900 and b[1] < 40.880: continue          # keep out of Manhattan
     sp = 0
     for s in x["speed_limits"] or []:
@@ -136,6 +141,12 @@ for s in segs:
         if b - a <= 0: continue
         mid = [tuple(p) for p, q in zip(xy, m) if a * T + .01 < q < b * T - .01]
         raw.append((ia, ib, [at(a), *mid, at(b)], s))
+# beyond the core, cul-de-sacs only cost download: peel them off until every road goes somewhere
+far = lambda c: not any(CORE[0] <= x <= CORE[2] and CORE[1] <= y <= CORE[3] for x, y in (c[0], c[-1]))
+while True:
+    n_at = Counter(i for a, b, _, _ in raw for i in (a, b)); keep = [r for r in raw if not (far(r[2]) and (n_at[r[0]] < 2 or n_at[r[1]] < 2 or (r[0] == r[1])))]
+    if len(keep) == len(raw): break
+    raw = keep
 # merge degree-2 chains that share attributes
 key = lambda s: (s["k"], s["c"] in ("cycleway", "path", "footway"), s["n"], s["ow"], s["sp"], s["unp"], s["link"])
 adj = defaultdict(set)
@@ -169,8 +180,8 @@ pl = [(x, wkb.loads(x["geometry"])) for x in rd("place", ["names", "basic_catego
 busy = [to_m(g) for x, g in pl if (x["confidence"] or 0) > .75 and x["operating_status"] != "permanently_closed"]
 bt = STRtree(busy)
 lines = [to_m(LineString(e[2])) for e in ed]
-shapely.prepare(green); wbuf = big_water.buffer(130).simplify(15); shapely.prepare(wbuf); tbuf = tidal.buffer(160).simplify(15); shapely.prepare(tbuf)
-print("tidal km2", tidal.area / 1e6, "of", big_water.area / 1e6); gbuf = green.buffer(22).simplify(6); shapely.prepare(gbuf)
+
+print("roads traced")
 infra = rd("infrastructure", ["class", "names", "geometry"])
 sig = STRtree([to_m(wkb.loads(x["geometry"]).centroid) for x in infra if x["class"] == "traffic_signals"])
 nid, nodes, out, names, nmi = {}, [], [], [""], {"": 0}
@@ -178,7 +189,21 @@ def node(i, p):
     if i not in nid:
         nid[i] = len(nodes); q = to_m(Point(p)); nodes.append([round(p[1], 5), round(p[0], 5), int(len(sig.query(q, "dwithin", 24)) > 0)])
     return nid[i]
-share = lambda l, a: min(1., l.intersection(a).length / l.length) if l.length else 0
+class Tiles:
+    """A huge outline cut into 1 km squares, so each road only meets the piece beside it."""
+    def __init__(self, g, step=1000.):
+        self.p = []; stack = [g]
+        while stack:
+            q = stack.pop(); x0, y0, x1, y1 = q.bounds if not q.is_empty else (0, 0, 0, 0)
+            if q.is_empty: continue
+            if max(x1 - x0, y1 - y0) <= step: self.p += [a for a in getattr(q, "geoms", [q]) if a.geom_type == "Polygon"]; continue
+            if x1 - x0 > y1 - y0: m = (x0 + x1) / 2; halves = (x0, y0, m, y1), (m, y0, x1, y1)
+            else: m = (y0 + y1) / 2; halves = (x0, y0, x1, m), (x0, m, x1, y1)
+            stack += [shapely.clip_by_rect(q, *h) for h in halves]
+        self.t = STRtree(self.p)
+    def along(self, l): return sum(l.intersection(self.p[i]).length for i in self.t.query(l, "intersects"))
+wbuf, tbuf, gbuf = (Tiles(g) for g in (big_water.buffer(130).simplify(15), tidal.buffer(160).simplify(15), green.buffer(22).simplify(6)))
+share = lambda l, a: min(1., a.along(l) / l.length) if l.length else 0
 for (a, b, c, s), l in zip(ed, lines):
     L = l.length; q = to_ll(l.simplify(3.))
     n_s = max(1, round(L / 90)); el = [elev(*to_ll(l.interpolate(t / n_s, normalized=True)).coords[0]) for t in range(n_s + 1)]
@@ -230,10 +255,10 @@ def rings(g, tol, amin):
 lab = []
 for x in rd("division"):
     g = wkb.loads(x["geometry"])
-    if x["subtype"] in ("locality", "neighborhood") and not CLIP.contains(g) or x["subtype"] not in ("locality", "neighborhood"): continue
+    if x["subtype"] not in ("locality", "neighborhood", "macrohood") or not CLIP.contains(g): continue
     n_ = re.sub(r"^(Village of |Town/Village of |Town of )", "", name(x))
-    if re.search("District|Community Board|Estates|Lambert|Plaza", n_): continue
-    lab.append([{"city": 1, "town": 2, "village": 2, "hamlet": 3}.get(x["class"], 4), n_, round(g.y, 5), round(g.x, 5)])
+    if re.search("^The Bronx$|District|Community Board|Estates|Lambert|Plaza", n_): continue
+    lab.append([{"city": 1, "town": 2, "village": 2, "hamlet": 3}.get(x["class"], 3 if x["subtype"] == "macrohood" else 4), n_, round(g.y, 5), round(g.x, 5)])
 lab = [l for i, l in enumerate(sorted(lab)) if not any(m[1] == l[1] and hav(m[3:1:-1], l[3:1:-1]) < 5000 for m in sorted(lab)[:i])]
 wl = []
 for x in water:

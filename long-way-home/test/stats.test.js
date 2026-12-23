@@ -38,7 +38,7 @@ test('pace: prior, learning, outliers', () => {
 test('next ride suggestion', () => {
   A.equal(S.nextStep([], NOW).miles, 8); const g = (...a) => S.nextStep(a.map(([d, mi, o]) => ride(NOW - d * D, mi, o)), NOW);
   const up = g([10, 10], [4, 14]); A.equal(up.kind, 'step'); A.equal(up.miles, 15); const lay = g([50, 20], [40, 18]); A.equal(lay.kind, 'ease'); A.equal(lay.miles, 14); A.match(lay.reason, /6 weeks/);
-  A.equal(g([9, 12], [1, 20]).kind, 'easy'); A.ok(g([9, 12], [3, 20, { tags: ['Too long'] }]).miles < 20); A.equal(g([4, 9]).kind, 'hold'); for (const d of [0, 5, 20, 45, 400]) A.ok(g([d, 1], [d, 90]).miles <= 60);
+  A.equal(g([9, 12], [1, 20]).kind, 'easy'); A.ok(g([9, 12], [3, 20, { tags: ['Too long'] }]).miles < 20); A.equal(g([4, 9]).kind, 'hold'); for (const d of [0, 5, 20, 45, 400]) A.ok(g([d, 1], [d, 90]).miles <= 100);
 });
 test('records and best splits', () => {
   const slow = gps([[40.9, -73.8], [41.0, -73.8]], 4), fast = gps([[40.9, -73.8], [41.05, -73.8]], 6), r = S.records([ride(at(2026, 6, 1), 40), slow, fast]);
@@ -141,4 +141,32 @@ test('lifetime: Eddington number, day streak, splits by habit', () => {
 });
 test('record book', () => {
   const b = S.recordBook([ride(at(2026, 5, 5), 12, { maxMph: 24 }), ride(at(2026, 6, 2, 8), 7), ride(at(2026, 6, 2, 15), 8), ride(at(2026, 6, 4), 2)], NOW); near(b.day.miles, 15, .001); near(b.week.miles, 17, .001); A.equal(b.weekRides.rides, 3); near(b.month.miles, 17, .001); A.equal(b.top.v, 24); near(b.time.v, 12 / 11 * H, 1); A.equal(S.recordBook([], NOW).week, null);
+});
+/* a ride of `miles` at 5 m/s with stops: [[metres in, seconds], ...] */
+function stopped(miles, stops) {
+  const p = [], t = []; let s = 0, now = 0, k = stops.slice(); for (; s <= miles * MI; s += 10, now += 2) { if (k[0] && s >= k[0][0]) now += k.shift()[1]; p.push([40.9 + s / 111195, -73.75]); t.push(Math.round(now)); }
+  const out = stops.reduce((a, b) => a + b[1], 0); return ride(NOW - 3 * H, miles, { movingMs: (t[t.length - 1] - out) * 1000, elapsedMs: t[t.length - 1] * 1000, line: X.encodeLine(p), t: S.encodeTimes(t), source: 'gps' });
+}
+test('stops count toward total time but never toward speed', () => {
+  const r = stopped(4.5, [[2000, 300], [5000, 90]]), c = S.clockOf(r); near(c.stoppedMs, 39e4, 1); A.equal(c.totalMs, c.movingMs + c.stoppedMs);
+  const m = S.mileSplits(r), sum = k => m.reduce((a, b) => a + b[k], 0); A.equal(m.length, 5); A.deepEqual(m.map(x => x.whole), [true, true, true, true, false]); near(m[4].meters, .5 * MI, 25);
+  for (const x of m) near(x.mph, 11.18, .35, `mile ${x.mile}`); near(m[1].stoppedMs, 3e5, 6000); near(m[3].stoppedMs, 9e4, 6000); near(m[0].stoppedMs, 0, 2000); near(sum('ms'), r.movingMs, 3000); near(sum('totalMs'), r.elapsedMs, 3000);
+  A.deepEqual(S.mileSplits(ride(NOW, 5)).filter(x => x.ms != null && !(x.mph > 0)), []);   // a typed-in ride has no line and must not invent speeds
+});
+test('mile splits carry climb and drop', () => {
+  const r = { ...stopped(2, []), up: 30 }, L = 2 * MI, d = [], z = []; for (let x = 0; x <= L + 90; x += 90) { d.push(x); z.push(x < MI ? x / MI * 30 : 30 - (x - MI) / MI * 30); }
+  const m = S.mileSplits(r, { d, z, L }); near(m[0].up, 98, 8); near(m[0].down, 0, 3); near(m[1].down, 98, 8); near(m[1].up, 0, 3);
+});
+test('the Apple Health file reads back as the same ride', async () => {
+  const r = stopped(4, [[3000, 240]]), b = S.toFIT(r); A.equal(String.fromCharCode(...b.slice(8, 12)), '.FIT'); const [x] = await S.parseFile('ride.fit', b); near(x.points.length, X.decodeLine(r.line).length, 2); near(X.lineLen(x.points), 4 * MI, 60); near(x.date, r.date, 1500); near(x.times[x.times.length - 1], r.elapsedMs / 1000, 2);
+});
+test('an Apple Health export hands over bike rides and nothing else', async () => {
+  const r = stopped(3, []), gpx = S.toGPX(r), w = (type, file) => `<Workout workoutActivityType="HKWorkoutActivityType${type}" startDate="2026-06-17 10:00:00 -0400"><WorkoutRoute><FileReference path="/workout-routes/${file}"/></WorkoutRoute></Workout>\n`;
+  const files = { 'apple_health_export/export.xml': `<?xml version="1.0"?><HealthData>\n${'<Record type="x"/>\n'.repeat(4000)}${w('Running', 'run.gpx')}${w('Cycling', 'bike.gpx')}</HealthData>`, 'apple_health_export/workout-routes/run.gpx': gpx, 'apple_health_export/workout-routes/bike.gpx': gpx };
+  const parts = [], dir = []; let at0 = 0; for (const [name, text] of Object.entries(files)) {
+    const raw = Buffer.from(text), z = zlib.deflateRawSync(raw), nm = Buffer.from(name), h = Buffer.alloc(30), c = Buffer.alloc(46); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(8, 8); h.writeUInt32LE(z.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(nm.length, 26);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt32LE(z.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(nm.length, 28); c.writeUInt32LE(at0, 42); parts.push(h, nm, z); dir.push(c, nm); at0 += 30 + nm.length + z.length;
+  }
+  const D0 = Buffer.concat(dir), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(3, 8); e.writeUInt16LE(3, 10); e.writeUInt32LE(D0.length, 12); e.writeUInt32LE(at0, 16);
+  const z = await S.openZip(new Blob([...parts, D0, e]), () => {}); A.equal(z.health, true); A.deepEqual(z.files.map(f => f.name.split('/').pop()), ['bike.gpx']); const [x] = await S.parseFile(z.files[0].name, await z.files[0].open()); near(X.lineLen(x.points), 3 * MI, 60);
 });

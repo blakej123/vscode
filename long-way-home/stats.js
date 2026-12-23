@@ -66,6 +66,32 @@ function fastest(ride, meters) {                  // seconds for the quickest st
   }
   return best < Infinity && best > 0 && meters / best < 18 ? best : null;
 }
+/* total time out, time rolling, and the difference. Older rides left pauses out of the total, so trust the track if it runs longer. */
+function clockOf(r) {
+  const T = r.t ? decodeTimes(r.t) : null, el = Math.max(r.elapsedMs || 0, T && T.length ? T[T.length - 1] * 1000 : 0), mv = r.movingMs || 0; return { totalMs: el >= mv && el ? el : mv || null, movingMs: mv || null, stoppedMs: el && mv ? Math.max(0, el - mv) : null };
+}
+/* climbing and dropping so far at each sample, ignoring wobbles smaller than `tol` metres */
+function climbs(z, tol = 2.5) {
+  const up = [0], dn = [0], turn = [0]; let lo = 0, hi = 0, dir = 0; for (let i = 1; i < z.length; i++) { if (z[i] > z[hi]) hi = i; if (z[i] < z[lo]) lo = i; if (dir >= 0 && z[hi] - z[i] > tol) { if (z[hi] - z[turn[turn.length - 1]] > tol || dir > 0) turn.push(hi); dir = -1; lo = i; hi = i; } else if (dir <= 0 && z[i] - z[lo] > tol) { if (z[turn[turn.length - 1]] - z[lo] > tol || dir < 0) turn.push(lo); dir = 1; hi = i; lo = i; } }
+  turn.push(z.length - 1); for (let k = 1; k < turn.length; k++) { const a = turn[k - 1], b = turn[k], rise = z[b] - z[a], real = Math.abs(rise) > tol; let m = z[a]; for (let i = a + 1; i <= b; i++) { const v = rise > 0 ? Math.max(m, Math.min(z[i], z[b])) : Math.min(m, Math.max(z[i], z[b])); up[i] = up[i - 1] + (real && rise > 0 ? v - m : 0); dn[i] = dn[i - 1] + (real && rise < 0 ? m - v : 0); m = v; } } return { up, dn };
+}
+const lerp = (X1, Y, x) => { if (x <= X1[0]) return Y[0]; let i = 1, h = X1.length - 1; if (x >= X1[h]) return Y[h]; while (i < h) { const m = (i + h) >> 1; if (X1[m] < x) i = m + 1; else h = m; } const w = X1[i] - X1[i - 1]; return w > 0 ? Y[i - 1] + (Y[i] - Y[i - 1]) * (x - X1[i - 1]) / w : Y[i]; };
+/* one row per mile: rolling time, average and top speed, feet up and down, and any time stopped. H is a finer height profile, if there is one. */
+function mileSplits(r, H) {
+  if (!r.line || !(r.meters > 160)) return []; const p = X.decodeLine(r.line), T = r.t ? decodeTimes(r.t) : null, timed = T && T.length === p.length, c = [0]; for (let i = 1; i < p.length; i++) c.push(c[i - 1] + X.dist(p[i - 1], p[i])); const L = c[c.length - 1] || 1, k = r.meters / L; for (let i = 0; i < c.length; i++) c[i] *= k;
+  const mv = [0], best = [0]; let j = 0; if (timed) for (let i = 1; i < p.length; i++) { const d = c[i] - c[i - 1], dt = T[i] - T[i - 1]; mv.push(mv[i - 1] + (dt <= 0 ? 0 : d / dt >= .9 && dt < 60 ? dt : Math.min(dt, d / 3))); while (T[i] - T[j + 1] >= 12) j++; const w = T[i] - T[j], v = (c[i] - c[j]) / w; best.push(w >= 12 && w <= 40 && v < 27 ? v : 0); }
+  const scale = timed && r.movingMs && mv[mv.length - 1] > 0 ? r.movingMs / 1000 / mv[mv.length - 1] : 1, cap = r.maxMph ? r.maxMph / 3600 * MI : 27, P = H && H.d && H.d.length > 2 ? H : r.prof && r.prof.d && r.prof.d.length > 2 ? r.prof : null; let G = null, pd = null;
+  if (P) { const top = P.L || P.d[P.d.length - 1], G0 = climbs(P.z), sum = G0.up[G0.up.length - 1], f = r.up > 0 && sum > 0 ? clamp(r.up / sum, .6, 1.6) : 1; pd = P.d.map(d => d * r.meters / top); G = { up: G0.up.map(v => v * f), dn: G0.dn.map(v => v * f) }; }
+  const o = [], n = Math.ceil(r.meters / MI - .05) || 1, S = (r.splits || []).filter(s => s && s.ms > 0); let used = 0;
+  for (let m = 0; m < n; m++) {
+    const a = m * MI, b = m === n - 1 ? r.meters : (m + 1) * MI, s = { mile: m + 1, meters: b - a, from: a, to: b, whole: b - a >= MI * .95 };
+    if (timed) { s.ms = S[m] && b - a <= MI * 1.001 && s.whole && S[m].mile === m + 1 ? S[m].ms : (lerp(c, mv, b) - lerp(c, mv, a)) * scale * 1000; if (m === n - 1 && r.movingMs && S.length === m) s.ms = Math.max(0, r.movingMs - used); used += s.ms; s.totalMs = Math.max(s.ms, (lerp(c, T, b) - lerp(c, T, a)) * 1000); s.stoppedMs = s.totalMs - s.ms; s.mph = s.ms > 0 ? (b - a) / MI / (s.ms / 36e5) : 0; let v = 0; for (let i = 0; i < c.length; i++) if (c[i] > a && c[i] <= b + 1) v = Math.max(v, best[i]); s.top = Math.max(s.mph, Math.min(v, cap) * 3600 / MI); }
+    else if (S[m] && s.whole) { s.ms = S[m].ms; s.mph = S[m].mph; }
+    if (G) { s.up = (lerp(pd, G.up, b) - lerp(pd, G.up, a)) * FT; s.down = (lerp(pd, G.dn, b) - lerp(pd, G.dn, a)) * FT; }
+    o.push(s);
+  }
+  return o;
+}
 function timing(points, times) {                  // for imports: elapsed, moving, top speed
   if (!times || times.length < 2) return { elapsedMs: null, movingMs: null, maxMph: null };
   let mv = 0, top = 0, j = 0; const c = [0];
@@ -87,7 +113,7 @@ const okPace = r => mphOf(r) > 3 && mphOf(r) < 35;
 function roll(rs) {                               // everything worth knowing about a set of rides
   const timed = rs.filter(okPace), l = by(rs, r => r.meters), rated = rs.filter(r => r.rating), ms = timed.reduce((t, r) => t + msOf(r), 0), of = k => rs.reduce((t, r) => t + (r.feat ? (r.feat[k] || 0) * r.meters : 0), 0) / MI, t = total(rs);
   return { ...t, days: new Set(rs.map(r => dayNo(r.date))).size, perRide: rs.length ? t.miles / rs.length : 0, longest: l && { id: l.id, name: l.name, miles: l.meters / MI }, mph: ms ? timed.reduce((q, r) => q + r.meters, 0) / MI / (ms / 36e5) : 0,
-    maxMph: Math.max(0, ...rs.map(r => r.maxMph || 0)), stars: rated.length ? rated.reduce((q, r) => q + r.rating, 0) / rated.length : 0, path: of('path'), water: of('water'), green: of('green') };
+    maxMph: Math.max(0, ...rs.map(r => r.maxMph || 0)), stars: rated.length ? rated.reduce((q, r) => q + r.rating, 0) / rated.length : 0, stopped: rs.reduce((q, r) => { const c = clockOf(r); return q + (c.stoppedMs || 0); }, 0) / 36e5, path: of('path'), water: of('water'), green: of('green') };
 }
 function span(kind, ms, off = 0) {
   const d = new Date(ms), y = d.getFullYear(), m = d.getMonth(), at = (...a) => new Date(...a).getTime();
@@ -145,7 +171,7 @@ function pace(rides, now = Date.now()) {
   const f = Math.exp(k); return { minutesFor: (m, up = 0) => guess(m, up) * f, mph: 60 / (guess(MI, 40 / FT) * f), n: ob.length };
 }
 function nextStep(rides, now = Date.now()) {
-  const rs = valid(rides, now).sort((a, b) => a.date - b.date), out = (mi, reason, kind) => { mi = clamp(mi, 3, 60); return { miles: mi < 10 ? Math.round(mi * 2) / 2 : Math.round(mi), reason, kind }; };
+  const rs = valid(rides, now).sort((a, b) => a.date - b.date), out = (mi, reason, kind) => { mi = clamp(mi, 3, 100); return { miles: mi < 10 ? Math.round(mi * 2) / 2 : Math.round(mi), reason, kind }; };
   if (!rs.length) return out(8, 'A relaxed first one, about 45 minutes.', 'start');
   const last = rs[rs.length - 1], gap = dayNo(now) - dayNo(last.date), long = (from, to) => Math.max(0, ...rs.filter(r => { const a = dayNo(to) - dayNo(r.date); return a >= 0 && a <= from; }).map(r => r.meters / MI));
   if (gap > 14) { const b = long(42, last.date), f = gap > 60 ? .6 : gap > 28 ? .7 : .85; return out(Math.max(4, b * f), `It's been ${gap > 60 ? Math.round(gap / 30) + ' months' : gap >= 21 ? Math.round(gap / 7) + ' weeks' : gap + ' days'}, so ease back in.`, 'ease'); }
@@ -311,6 +337,59 @@ function toGPX(r) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Long Way Home" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">\n  <metadata><name>${esc(r.name || 'Ride')}</name>${Number.isFinite(r.date) ? `<time>${iso(r.date)}</time>` : ''}</metadata>\n${w}  <trk><name>${esc(r.name || 'Ride')}</name><type>cycling</type><trkseg>\n${p.map((q, i) => `    <trkpt lat="${q[0].toFixed(5)}" lon="${q[1].toFixed(5)}">${ele(i)}${timed ? `<time>${iso(r.date + T[i] * 1000)}</time>` : ''}</trkpt>\n`).join('')}  </trkseg></trk>\n</gpx>\n`;
 }
 
+/* A FIT activity, the format bike computers and Apple Health importers read. Little-endian, one definition per message. */
+const FITQ = [0, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400];
+const fitCRC = u => { let c = 0; for (const b of u) { let t = FITQ[c & 15]; c = (c >> 4) & 0xFFF ^ t ^ FITQ[b & 15]; t = FITQ[c & 15]; c = (c >> 4) & 0xFFF ^ t ^ FITQ[b >> 4]; } return c; };
+function toFIT(r) {
+  const p = r.line ? X.decodeLine(r.line) : [], T = r.t ? decodeTimes(r.t) : null, C = clockOf(r), mv = C.movingMs || C.totalMs || Math.max(6e4, r.meters / 5 * 1000), all = Math.max(C.totalMs || mv, mv), n = p.length, timed = T && T.length === n, E = ms => Math.round(ms / 1000) - 631065600, SC = 2 ** 31 / 180, out = [], defs = {};
+  const c = [0]; for (let i = 1; i < n; i++) c.push(c[i - 1] + X.dist(p[i - 1], p[i])); const L = c[n - 1] || 1, k = r.meters / L, Z = r.prof && r.prof.d && r.prof.d.length > 1 ? r.prof : null, zk = Z ? Z.d[Z.d.length - 1] / L : 1;
+  const SIZE = { 0: 1, 2: 1, 0x83: 2, 0x84: 2, 0x85: 4, 0x86: 4, 0x8C: 4 }, put = (v, s) => { v = Math.round(v); for (let i = 0; i < s; i++) out.push(Math.floor(v / 2 ** (8 * i)) & 255); };
+  const msg = (num, f) => {                       // f: [field, base type, value]
+    const key = num + ':' + f.map(x => x[0]).join(); if (!(key in defs)) { defs[key] = Object.keys(defs).length; out.push(0x40 | defs[key], 0, 0); put(num, 2); out.push(f.length); for (const [id, t] of f) out.push(id, SIZE[t], t); }
+    out.push(defs[key]); for (const [, t, v] of f) put(t === 0x85 && v < 0 ? v + 2 ** 32 : v, SIZE[t]);
+  };
+  const t0 = E(r.date), at = i => t0 + Math.round(timed ? T[i] : c[i] / L * mv / 1000), end = t0 + Math.round(all / 1000), sum = (i, a, b) => [[253, 0x86, b], [2, 0x86, a], [7, 0x86, (b - a) * 1000]];
+  msg(0, [[0, 0, 4], [1, 0x84, 255], [2, 0x84, 0], [3, 0x8C, 1], [4, 0x86, t0]]); msg(21, [[253, 0x86, t0], [0, 0, 0], [1, 0, 0]]);
+  for (let i = 0; i < n; i++) { const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2), dt = at(b) - at(a), f = [[253, 0x86, at(i)], [0, 0x85, p[i][0] * SC], [1, 0x85, p[i][1] * SC], [5, 0x86, c[i] * k * 100], [6, 0x84, clamp(dt > 0 ? (c[b] - c[a]) * k / dt : 0, 0, 27) * 1000]]; if (Z) f.push([2, 0x84, (lerp(Z.d, Z.z, c[i] * zk) + 500) * 5]); msg(20, f); }
+  msg(21, [[253, 0x86, end], [0, 0, 0], [1, 0, 4]]);
+  const S = mileSplits(r), row = (from, ms, total, m, up) => [[2, 0x86, from], [7, 0x86, total], [8, 0x86, ms], [9, 0x86, m * 100]].concat(up == null ? [] : [[21, 0x84, up]]); let now = t0, laps = 0;
+  if (S.length && S.every(s => s.ms > 0 && s.totalMs)) for (const s of S) { const e = Math.min(end, Math.round(now + s.totalMs / 1000)); msg(19, [[253, 0x86, e], ...row(now, s.ms, s.totalMs, s.meters, s.up == null ? null : s.up / FT), [0, 0, 9], [1, 0, 1], [25, 0, 2]]); now = e; laps++; } else { msg(19, [[253, 0x86, end], ...row(t0, mv, all, r.meters, r.up || 0), [0, 0, 9], [1, 0, 1], [25, 0, 2]]); laps = 1; }
+  const down = S.length && S[0].down != null ? S.reduce((q, s) => q + s.down, 0) / FT : r.up || 0;
+  msg(18, [[253, 0x86, end], [2, 0x86, t0], [7, 0x86, all], [8, 0x86, mv], [9, 0x86, r.meters * 100], [14, 0x84, r.meters / (mv / 1000) * 1000], [15, 0x84, (r.maxMph ? r.maxMph / 3600 * MI : r.meters / (mv / 1000)) * 1000], [22, 0x84, r.up || 0], [23, 0x84, down], [25, 0x84, 0], [26, 0x84, laps], [0, 0, 8], [1, 0, 1], [5, 0, 2], [6, 0, 0]]);
+  msg(34, [[253, 0x86, end], [0, 0x86, mv], [5, 0x86, end - new Date(r.date).getTimezoneOffset() * 60], [1, 0x84, 1], [2, 0, 0], [3, 0, 26], [4, 0, 1]]);
+  const h = [14, 0x20, 0x54, 0x08, ...[0, 1, 2, 3].map(i => out.length >> (8 * i) & 255), 46, 70, 73, 84], hc = fitCRC(h); h.push(hc & 255, hc >> 8); const u = new Uint8Array(h.length + out.length + 2); u.set(h); u.set(out, h.length); const f = fitCRC(u.subarray(0, u.length - 2)); u[u.length - 2] = f & 255; u[u.length - 1] = f >> 8; return u;
+}
+
+/* ---------- zip files: Apple Health's export, or a folder of rides ---------- */
+/* Health exports can run to gigabytes, so only the parts that matter are read, straight from disk. */
+async function zipList(file) {
+  const grab = async (a, b) => new DataView(await file.slice(a, b).arrayBuffer()), size = file.size, tail = await grab(Math.max(0, size - 65600), size), off = size - tail.byteLength; let e = tail.byteLength - 22; while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw oops('That zip file is damaged or cut short. Try exporting it again.');
+  let n = tail.getUint16(e + 10, true), len = tail.getUint32(e + 12, true), at = tail.getUint32(e + 16, true); const big = (d, o) => Number(d.getBigUint64(o, true));
+  if (at === 0xffffffff || n === 0xffff || len === 0xffffffff) { if (e < 20 || tail.getUint32(e - 20, true) !== 0x07064b50) throw oops('That zip file is damaged or cut short. Try exporting it again.'); const z = big(tail, e - 12), d = await grab(z, z + 56); n = big(d, 32); len = big(d, 40); at = big(d, 48); }
+  const d = await grab(at, at + len), o = []; let i = 0; for (let k = 0; k < n && i + 46 <= d.byteLength && d.getUint32(i, true) === 0x02014b50; k++) {
+    const nl = d.getUint16(i + 28, true), xl = d.getUint16(i + 30, true), cl = d.getUint16(i + 32, true), f = { name: new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + i + 46, nl)), how: d.getUint16(i + 10, true), packed: d.getUint32(i + 20, true), size: d.getUint32(i + 24, true), at: d.getUint32(i + 42, true) };
+    for (let x = i + 46 + nl, end = x + xl; x + 4 <= end;) { const id = d.getUint16(x, true), l = d.getUint16(x + 2, true); if (id === 1) { let q = x + 4; if (f.size === 0xffffffff) { f.size = big(d, q); q += 8; } if (f.packed === 0xffffffff) { f.packed = big(d, q); q += 8; } if (f.at === 0xffffffff) f.at = big(d, q); } x += 4 + l; } if (!/\/$|__MACOSX/.test(f.name)) o.push(f); i += 46 + nl + xl + cl;
+  } return o;
+}
+async function zipOpen(file, f) {                 // -> a stream of the unpacked bytes
+  const h = new DataView(await file.slice(f.at, f.at + 30).arrayBuffer()), a = f.at + 30 + h.getUint16(26, true) + h.getUint16(28, true), s = file.slice(a, a + f.packed).stream(); if (f.how === 0) return s; if (f.how !== 8 || typeof DecompressionStream === 'undefined') throw oops("This phone can't open that zip. Unzip it first, then add the files inside."); return s.pipeThrough(new DecompressionStream('deflate-raw'));
+}
+/* the outdoor bike rides listed in export.xml: which route file each one points to */
+async function healthRides(file, f, tick = () => {}) {
+  const rd = (await zipOpen(file, f)).getReader(), dec = new TextDecoder(), o = new Set(); let buf = '', seen = 0, any = 0; for (;;) {
+    const { done, value } = await rd.read(); buf += done ? dec.decode() : dec.decode(value, { stream: true }); if (value) { seen += value.length; tick(f.size ? seen / f.size : 0); }
+    for (;;) { const a = buf.search(/<Workout[\s>]/); if (a < 0) { buf = buf.slice(-10); break; } const b = buf.indexOf('</Workout>', a), g = buf.indexOf('>', a); if (g > 0 && buf[g - 1] === '/') { buf = buf.slice(g + 1); continue; } if (b < 0) { buf = buf.slice(a); break; } const w = buf.slice(a, b); buf = buf.slice(b + 10); any++; if (!/workoutActivityType="HKWorkoutActivityTypeCycling"/.test(w)) continue; for (const m of w.matchAll(/<FileReference\b[^>]*path="([^"]+)"/g)) o.add(m[1].replace(/^.*\//, '')); }
+    if (done) break; } return { rides: o, any };
+}
+/* every ride in a zip: [{name, open()}] */
+async function openZip(file, tick) {
+  const L = await zipList(file), routes = L.filter(f => /workout-routes\/[^/]+\.gpx$/i.test(f.name)), health = L.some(f => /export_cda\.xml$/i.test(f.name)) || routes.length > 0, read = f => async () => new Response(await zipOpen(file, f)).arrayBuffer(), nm = f => f.name.replace(/^.*\//, '');
+  if (!health) { const g = L.filter(f => /\.(gpx|tcx|fit)(\.gz)?$/i.test(f.name)); if (!g.length) throw oops('No ride files in that zip.'); return { health, files: g.map(f => ({ name: nm(f), open: read(f) })) }; }
+  if (!routes.length) throw oops('That Apple Health export has no routes in it. Only rides recorded with GPS come across.');
+  const x = L.filter(f => /\.xml$/i.test(f.name) && !/cda/i.test(f.name)).sort((a, b) => b.size - a.size)[0], W = x ? await healthRides(file, x, tick) : null, g = W && W.any ? routes.filter(f => W.rides.has(nm(f))) : routes; if (!g.length) throw oops('No bike rides with a route in that Apple Health export.');
+  return { health, files: g.map(f => ({ name: nm(f), open: read(f) })) };
+}
+
 /* ---------- daylight (NOAA solar equations) ---------- */
 function sun(lat, lon, date = Date.now()) {
   const q = new Date(date), base = Date.UTC(q.getFullYear(), q.getMonth(), q.getDate());
@@ -341,6 +420,6 @@ const fmt = {
   date: (ms, now = Date.now()) => { const n = dayNo(now) - dayNo(ms); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : n > 1 && n < 7 ? DAYS[new Date(ms).getDay()] : monthDay(ms) + (new Date(ms).getFullYear() === new Date(now).getFullYear() ? '' : `, ${new Date(ms).getFullYear()}`); },
   ordinal, cue: cueText };
 
-const API = { period, history, lifetime, recordBook, span, dayNo, summary, weekly, progress, records, pace, nextStep, milestones, segmentEfforts, leaderboard, timesRidden, fastest, timing, parseFile, toGPX, sun, leaveBy, encodeTimes, decodeTimes, weekStart, dayStart, fmt };
+const API = { period, history, lifetime, recordBook, span, dayNo, summary, weekly, progress, records, pace, nextStep, milestones, segmentEfforts, leaderboard, timesRidden, fastest, timing, parseFile, toGPX, toFIT, openZip, mileSplits, clockOf, sun, leaveBy, encodeTimes, decodeTimes, weekStart, dayStart, fmt };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Stats = API;
 })(typeof self !== 'undefined' ? self : globalThis);

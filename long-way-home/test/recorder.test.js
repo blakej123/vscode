@@ -168,7 +168,7 @@ test('riding it backwards is called out', () => {
 /* ---------- no GPS ---------- */
 test('no geolocation: an honest stopwatch', () => {
   const ph = phone({ geo: false }), r = new Recorder(ph.opts()); r.start(); assert.equal(ph.state.gps, 'none'); assert.equal(ph.state.status, 'riding'); ph.tick(60); r.pause(); ph.tick(30); assert.equal(ph.state.status, 'paused'); r.resume(); ph.tick(40);
-  const f = r.finish(); assert.equal(f.movingMs, 100000); assert.equal(f.elapsedMs, 100000); assert.equal(f.meters, 0); assert.equal(f.points.length, 0); assert.equal(f.avgMph, 0);
+  const f = r.finish(); assert.equal(f.movingMs, 100000); assert.equal(f.elapsedMs, 130000); assert.equal(f.meters, 0); assert.equal(f.points.length, 0); assert.equal(f.avgMph, 0);
 });
 test('permission denied falls back to the stopwatch', () => {
   const ph = phone(), r = new Recorder(ph.opts()); r.start(); ph.tick(3); ph.watch.err({ code: 1 }); assert.equal(ph.state.gps, 'denied'); assert.equal(ph.state.status, 'riding'); ph.tick(60); assert.equal(r.finish().movingMs, 60000);
@@ -178,7 +178,7 @@ test('never a fix at all: moving time is the time out', () => { const ph = phone
 /* ---------- pausing, saving, recovering ---------- */
 test('riding while paused is not counted', () => {
   const { route, w } = square(), ph = phone(), r = new Recorder(ph.opts({ route })); r.start(); ride(ph, w, { to: 600 }); r.pause(); ride(ph, w, { from: 600, to: 900 }); r.resume(); ride(ph, w, { from: 900, to: 1500 }); const f = r.finish();
-  assert.ok(Math.abs(f.meters - 1200) < 30, String(f.meters)); assert.equal(ph.of('offroute').length, 0); assert.ok(Math.abs(f.movingMs - 200000) < 6000); assert.equal(f.elapsedMs, 200000);
+  assert.ok(Math.abs(f.meters - 1200) < 30, String(f.meters)); assert.equal(ph.of('offroute').length, 0); assert.ok(Math.abs(f.movingMs - 200000) < 6000); assert.equal(f.elapsedMs, 250000, 'total time includes the pause');
 });
 test('a killed tab picks up where it left off', () => {
   const { route, w } = square(), ph = phone(), a = new Recorder(ph.opts({ route })); a.start(); ride(ph, w, { to: 1500, jam: noise(2, 5) }); const before = ph.state.meters, fired = ph.of('cue').length; ph.timers.clear(); ph.watch = null; ph.now += 100000;
@@ -190,7 +190,7 @@ test('a killed tab picks up where it left off', () => {
 test('a recovered ride can be finished without riding on', () => {
   const { w } = square(), ph = phone(), a = new Recorder(ph.opts()); a.start(); ride(ph, w, { to: 1200 }); ph.timers.clear(); ph.now += 72e5; const f = Recorder.resume(Recorder.recover(ph.storage), ph.opts()).finish(); assert.ok(f.elapsedMs < 210000, String(f.elapsedMs)); assert.ok(Math.abs(f.meters - 1200) < 45);
 });
-test('a paused ride recovers paused', () => { const { w } = square(), ph = phone(), a = new Recorder(ph.opts()); a.start(); ride(ph, w, { to: 600 }); a.pause(); ph.timers.clear(); ph.now += 6e5; const b = Recorder.resume(Recorder.recover(ph.storage), ph.opts()); assert.equal(ph.state.status, 'paused'); b.resume(); ride(ph, w, { from: 600, to: 900 }); const f = b.finish(); assert.ok(Math.abs(f.meters - 900) < 25, String(f.meters)); assert.ok(Math.abs(f.elapsedMs - 150000) < 2000); });
+test('a paused ride recovers paused', () => { const { w } = square(), ph = phone(), a = new Recorder(ph.opts()); a.start(); ride(ph, w, { to: 600 }); a.pause(); ph.timers.clear(); ph.now += 6e5; const b = Recorder.resume(Recorder.recover(ph.storage), ph.opts()); assert.equal(ph.state.status, 'paused'); b.resume(); ride(ph, w, { from: 600, to: 900 }); const f = b.finish(); assert.ok(Math.abs(f.meters - 900) < 25, String(f.meters)); assert.ok(Math.abs(f.elapsedMs - 750000) < 2000); });
 test('full or broken storage never stops the ride', () => {
   let left = 4000; const m = new Map(), tight = { getItem: k => m.get(k) || null, setItem: (k, v) => { if (v.length > left) throw new Error('quota'); m.set(k, v); }, removeItem: k => m.delete(k) }, w = walker(box(30, 100)), ph = phone({ storage: tight }), r = new Recorder(ph.opts()); r.start(); ride(ph, w); assert.ok(Recorder.recover(tight).points.length > 50); assert.equal(ph.of('storage').length, 0);
   left = 0; ph.tick(12); assert.equal(ph.of('storage').length, 1); assert.ok(pct(r.finish().meters, w.L) < .02);
@@ -218,7 +218,7 @@ test('take me home while off the route', () => {
 });
 test('new route while paused waits for resume to speak', () => {
   const { route, w } = square(), ph = phone(), r = new Recorder(ph.opts({ route })); r.start(); ride(ph, w, { to: 800 }); r.pause(); const said = ph.said.length, home = homeFrom(w, 800); r.setRoute(home); assert.equal(ph.state.status, 'paused'); assert.equal(ph.said.length, said); assert.equal(ph.state.next.cue.name, 'Home Street');
-  ph.tick(60); r.resume(); ride(ph, walker(X.decodeLine(home.line))); assert.ok(ph.said.length > said); const f = r.finish(); assert.equal(f.completed, 1); assert.ok(Math.abs(f.meters - 2100) < 45, String(f.meters)); assert.ok(Math.abs(f.elapsedMs - 351000) < 3000, String(f.elapsedMs));
+  ph.tick(60); r.resume(); ride(ph, walker(X.decodeLine(home.line))); assert.ok(ph.said.length > said); const f = r.finish(); assert.equal(f.completed, 1); assert.ok(Math.abs(f.meters - 2100) < 45, String(f.meters)); assert.ok(Math.abs(f.elapsedMs - 411000) < 3000, String(f.elapsedMs));
 });
 test('a swapped or dropped route is what gets recovered', () => {
   const { route, w } = square(), ph = phone(), r = new Recorder(ph.opts({ route })); r.start(); ride(ph, w, { to: 1500 }); const home = homeFrom(w, 1500), hw = walker(X.decodeLine(home.line)); r.setRoute(home); assert.equal(Recorder.recover(ph.storage).route.line, home.line); ride(ph, hw, { to: 400 });
@@ -228,4 +228,38 @@ test('a swapped or dropped route is what gets recovered', () => {
 test('heading the wrong way after a swap is called out', () => {
   const { w } = square(), ph = phone(), r = new Recorder(ph.opts()); r.start(); ride(ph, w, { to: 500 }); const line = []; for (let d = 500; d >= 0; d -= 50) line.push(w.at(d)); r.setRoute(mk(line, [])); assert.ok(ph.state.remainingMeters > 450);
   ride(ph, w, { from: 500, to: 700 }); assert.equal(ph.of('offroute').length, 1); r.finish();
+});
+
+/* ---------- stops, spoken turns, new routes ---------- */
+test('stops count toward total time and never toward average speed', () => {
+  const { w } = square(), ph = phone(), r = new Recorder(ph.opts()); r.start(); ride(ph, w, { to: 3000, stops: [[1000, 240]] }); assert.ok(Math.abs(ph.state.stoppedMs - 240000) < 8000, String(ph.state.stoppedMs)); r.pause(); ph.tick(120); assert.ok(ph.state.stopMs >= 119000); assert.ok(Math.abs(ph.state.stoppedMs - 360000) < 8000); r.resume(); ride(ph, w, { from: 3000, to: 3600 });
+  const f = r.finish(); assert.ok(Math.abs(f.avgMph - 6 * 2.236936) < .4, String(f.avgMph)); assert.ok(Math.abs(f.elapsedMs - f.movingMs - 360000) < 9000);
+  const p = new Recorder(phone().opts()); const q = phone(), z = new Recorder(q.opts()); z.start(); ride(q, w, { to: 600 }); z.pause(); q.tick(3600); assert.ok(z.finish().elapsedMs < 110000, 'pausing at the end and forgetting adds nothing'); p.discard();
+});
+test('speaks how long to stay on a road, and warns half a mile out', () => {
+  const line = [O]; for (let i = 0; i < 60; i++) line.push(shift(line[line.length - 1], 0, 100)); for (let i = 0; i < 10; i++) line.push(shift(line[line.length - 1], 100, 0)); const ph = phone(), r = new Recorder(ph.opts({ route: mk(line, [{ d: 300, t: 'straight', name: 'Post Road' }, { d: 6000, t: 'right', name: 'Oak Road' }]) })); r.start(); ride(ph, walker(line)); r.finish();
+  assert.ok(ph.said.some(s => /^Stay on Post Road for 3\.\d miles\.$/.test(s)), ph.said.join(' | ')); assert.ok(ph.said.includes('In half a mile, turn right on Oak Road')); assert.ok(ph.said.some(s => /^In \d+ feet, turn right on Oak Road/.test(s))); assert.ok(ph.said.includes('Turn right on Oak Road'));
+});
+test('a missed turn is handed over for a new route, which is then spoken', () => {
+  const { route, w } = square(), ph = phone(), r = new Recorder(ph.opts({ route, reroutes: true })); r.start(); ride(ph, w, { to: 990 }); const a = w.at(999), way = [a]; for (let i = 0; i < 6; i++) way.push(shift(way[way.length - 1], 0, 100)); ride(ph, walker(way), { to: 300 });
+  const off = ph.of('offroute'); assert.equal(off.length, 1); assert.ok(Math.abs(off[0].along - 1000) < 60); assert.ok(!ph.said.some(s => /off the route/i.test(s)));
+  const from = walker(way).at(300), on = [from, ...way.slice(4), shift(way[6], 300, 0), shift(way[6], 300, -900)], L = walker(on).L; r.setRoute(mk(on, [{ d: 300, t: 'right', name: 'Pine Lane' }]), 'Rerouting.'); assert.ok(/^Rerouting\. In .*turn right on Pine Lane\.$/.test(ph.said[ph.said.length - 1]), ph.said[ph.said.length - 1]);
+  ride(ph, walker(on), { from: 6 }); assert.equal(ph.of('offroute').length, 1); assert.ok(pct(r.finish().meters, 1300 + L) < .04);
+});
+test('a real missed turn is rerouted and ridden to the end', { skip: !G }, () => {
+  const T = X.learn([]), M = G.memory([], []), C = G.costs({ pref: G.prefs(T, []), paved: true, aff: M.aff, seed: 1 }); let done = 0;
+  for (const seed of [3, 5, 8]) {
+    const R = G.loops({ lat: 40.932, lon: -73.757, miles: 9, moods: [], seed, taste: T, mem: M, budget: 800 }).routes[0], cum = [0]; R.arcs.forEach(a => cum.push(cum[cum.length - 1] + G.len[a >> 1]));
+    const at = R.cues.filter(c => /^(left|right)$/.test(c.t) && c.d > R.meters * .3).map(c => cum.findIndex(v => Math.abs(v - c.d) < 1)).find(i => { const p = R.arcs[i - 1], n = G.to(p); for (let k = G.head[n]; k < G.head[n + 1]; k++) { const a = G.adj[k]; if (a !== R.arcs[i] && a !== (p ^ 1) && G.legal(a) && G.len[a >> 1] > 180) return true; } return false; }); if (at === undefined) continue;
+    const p = R.arcs[at - 1], n = G.to(p); let wrong; for (let k = G.head[n]; k < G.head[n + 1]; k++) { const a = G.adj[k]; if (a !== R.arcs[at] && a !== (p ^ 1) && G.legal(a) && G.len[a >> 1] > 180) wrong = a; }
+    const ph = phone(), r = new Recorder(ph.opts({ route: { line: R.line, cues: R.cues, meters: R.meters }, reroutes: true })); r.start(); const w1 = walker(G.line([...R.arcs.slice(0, at), wrong])); let D = null; const base = ph.opts().onEvent; r.onEvent = e => { base(e); if (e.type === 'offroute' && !D) { const s = r.state(); D = G.reroute({ p: [s.pos.lat, s.pos.lon], hd: s.pos.heading, arcs: R.arcs, along: e.along, cost: C, ridden: M.ridden }); r.setRoute({ line: D.line, cues: D.cues, meters: D.meters, round: D.round }, 'Rerouting.'); } };
+    ride(ph, w1, { each: () => {}, to: Math.min(w1.L, cum[at] + 170), speed: 5 }); if (!D) continue; const w2 = walker(X.decodeLine(D.line)), here = r.state().pos; let from = 0, b = 1e9; for (let d = 0; d < 400; d += 5) { const x = X.dist(w2.at(d), [here.lat, here.lon]); if (x < b) { b = x; from = d; } } ride(ph, w2, { from }); const s = r.finish(); assert.ok(s.completed > .97, `seed ${seed}: ${s.completed}`); assert.ok(ph.of('offroute').length <= 2); done++;
+  } assert.ok(done >= 2, String(done));
+});
+
+test('stops are noticed even when the phone only sends a fix every few seconds', () => {
+  for (const every of [2, 3, 5, 8]) for (const doppler of [false, true]) {
+    const { w } = square(), ph = phone(), r = new Recorder(ph.opts()), jam = noise(every * 7 + 1, 4); r.start(); let d = 0; const go = (to, v) => { while (d < to) { d += v * every; ph.tick(every); ph.fix(jam(w.at(d)), 6, doppler ? { speed: v, heading: null } : {}); } }, wait = s => { for (let t = 0; t < s; t += every) { ph.tick(every); ph.fix(jam(w.at(d)), 6, doppler ? { speed: 0, heading: null } : {}); } };
+    go(1500, 6); wait(240); assert.equal(ph.state.status, 'autopaused', `every ${every} s, doppler ${doppler}`); go(3000, 6); const f = r.finish(), stopped = f.elapsedMs - f.movingMs; assert.ok(Math.abs(stopped - 240000) < 25000, `every ${every} s: stopped ${stopped / 1000}`); assert.ok(Math.abs(f.avgMph - 13.42) < 1.1, `every ${every} s: ${f.avgMph}`);
+  }
 });
