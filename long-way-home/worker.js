@@ -15,6 +15,7 @@ function makeOps(Engine, getJSON) {
     loops(o) { const r = G.loops({ paved: setup.paved !== false, ...o, taste: T, mem }); const names = new Set(); if (r.routes) r.routes.forEach(q => { dress(q, names); names.add(q.name); }); return r; },
     reverse({ arcs }) { const a = G.reverse(arcs, cost()); if (!a) return null; const d = G.describe(a, mem.ridden); d.pred = Engine.predict(T, d.feat); return dress(d); },
     trace({ points }) { if (points.length < 2) return null; const d = G.trace(points, mem.ridden); if (!d) return null; d.pred = Engine.predict(T, d.feat); return dress(d); },
+    again({ line }) { const d = G.retrace(Engine.decodeLine(line), mem.ridden); if (!d) return null; d.pred = Engine.predict(T, d.feat); return dress(d); },
     toward({ from, to }) { const a = G.nodeNear(from.lat, from.lon), b = G.nodeNear(to.lat, to.lon); if (a < 0 || b < 0 || a === b) return null; const arcs = G.through([a, b], cost(), undefined, false); return arcs && dress(G.describe(arcs, mem.ridden)); },
     track({ line }) { const d = G.fromTrack(Engine.decodeLine(line), mem.ridden); const p = Engine.decodeLine(d.line); d.name = ''; if (d.cover > .5) { const m = G.match(p); d.name = G.title({ line: d.line, arcs: m.edges.map(e => e * 2) }, map.towns); } return d; },
     road({ lat, lon }) { const e = G.edgeNear([lat, lon], 60); if (e < 0) return null; const es = G.road(lat, lon); return { name: G.names[G.nm[e]] || (G.cls[e] === 0 ? 'Bike path' : 'This road'), cls: G.cls[e], stress: G.stress[e], spd: G.spd[e], lines: es.map(i => G.raw.edges[i][10]), lat, lon }; }

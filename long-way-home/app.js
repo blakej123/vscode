@@ -89,6 +89,7 @@ V.ride = {
     <input type="range" id="miles" min="3" max="45" step="1" value="${S.miles}" aria-label="Ride length in miles">
     ${Math.round(n.meters ? n.meters / MI : n.miles) !== S.miles ? `<button class="hint" data-act="usenext" data-n="${Math.round(n.miles || n.meters / MI)}">Try ${Math.round(n.miles || n.meters / MI)} miles. <span>${esc(n.reason)}</span></button>` : ''}
     <div class="chips scroll" id="moods">${MOODS.map(([k, l]) => `<button data-act="mood" data-k="${k}" aria-pressed="${S.moods.has(k)}">${l}</button>`).join('')}</div>
+    <p id="thin" class="sub" hidden></p>
     <div id="cards" class="cards"></div>
     <div class="rows">
       <button data-act="pick" data-k="start">${ic(S.start ? 'pin' : 'home')}<span>Start from<b>${esc(from().label || 'Home')}</b></span><em>Change</em></button>
@@ -100,8 +101,10 @@ V.ride = {
 };
 function times() { const t = $('#mi-t'); if (!t) return; const m = S.miles * MI, ms = minutes(m, m * .009) * 6e4, now = Date.now(), end = now + ms, sun = Stats.sun(home().lat, home().lon, new Date()); let s = `About ${dur(ms)}, home by ${hm(end)}`; const h = new Date().getHours(); if (now > sun.set || h < 5) s = `About ${dur(ms)}. It's dark out now`; else if (end > sun.set - 12e5) { const lv = sun.set - 12e5 - ms; s = lv > now ? `About ${dur(ms)}. Leave by ${hm(lv)} to beat sunset` : `About ${dur(ms)}. Sunset is ${hm(sun.set)}, so take lights`; } t.textContent = s; $('#mi-n').textContent = S.miles; $('#miles').style.setProperty('--f', (S.miles - 3) / 42); }
 const ROLE = { best: 'Best match', alt: 'Also good', wild: 'Something different' };
+const THIN = { water: ['waterfront', r => r.feat.water > .13], path: ['car-free path', r => r.feat.path * r.meters > 1200], green: ['park or woods', r => r.feat.green > .3] };
+function thin() { if (S.busy || !S.routes.length) return ''; const w = Object.keys(THIN).filter(k => S.moods.has(k) && !S.routes.some(r => r.feat && THIN[k][1](r))).map(k => THIN[k][0]); return w.length ? `Not much ${w.join(' or ')} within reach at ${S.miles} miles. These come closest.` : ''; }
 function cards() {
-  const c = $('#cards'); if (!c) return; c.setAttribute('aria-busy', S.busy);
+  const c = $('#cards'); if (!c) return; c.setAttribute('aria-busy', S.busy); { const t = thin(), e = $('#thin'); e.hidden = !t; e.textContent = t; }
   if (!S.routes.length) { c.innerHTML = S.busy || !S.ready ? [1, 2].map(() => '<div class="card ghost"><i></i><i></i><i></i></div>').join('') : `<div class="card none"><h3>No good loop fits that</h3><p>${S.via ? 'That stop may be too far for this distance. Add a few miles, or choose somewhere closer.' : 'Try a different length or fewer options.'}</p></div>`; return; }
   c.innerHTML = S.routes.map((r, i) => `<article class="card ${i === S.sel ? 'sel' : ''}" data-act="card" data-i="${i}">
     <header><span>${r.role === 'best' && !(S.taste && S.taste.count > 1) ? 'Top pick' : ROLE[r.role] || ''}</span>${S.taste && S.taste.count > 1 ? `<span class="pred" title="Predicted from your ratings">${ic('star')}${r.pred.stars.toFixed(1)}<small> for you</small></span>` : ''}</header>
@@ -133,7 +136,7 @@ V.route = {
     ${profBig(r.prof)}
     <section class="mix"><h2>What it's like</h2>${bars.map(([k, l, v]) => `<div class="mb ${k}"><span>${l}</span><i><b style="width:${Math.max(v > .005 ? 2 : 0, v * 100)}%"></b></i><em>${mi((v || 0) * r.meters)} mi</em></div>`).join('')}</section>
     ${r.safety ? `<section><h2>Traffic</h2><p>${safe(r)}</p>${r.safety.worst && r.safety.worst.length && r.safety.grade !== 'A' ? `<ul class="worst">${r.safety.worst.slice(0, 4).map(w => `<li><button data-act="see" data-lat="${w.lat}" data-lon="${w.lon}"><b>${esc(w.name || 'Unnamed road')}</b> ${w.meters < 161 ? feet(w.meters) : mi(w.meters) + ' mi'}${w.why ? ', ' + esc(w.why) : ''}</button></li>`).join('')}</ul>` : ''}<p class="fine">An estimate from road type, posted speed limits and how built-up it is. The map has no traffic counts or shoulder widths, so trust your eyes over the app.</p></section>` : ''}
-    <section><h2>Turn by turn</h2><ol class="cues">${r.cues.map(c => { const t = TURN[c.t] || TURN.straight; return `<li>${ic(t[0]).replace('class="ic"', `class="ic ${t[1]}"`)}<span>${t[2]}${c.name ? (c.t === 'start' ? ' on ' : c.t === 'straight' ? ' onto ' : ' on ') + `<b>${esc(c.name)}</b>` : ''}</span><em>${(c.d / MI).toFixed(1)}</em></li>`; }).join('')}</ol></section>
+    <section><h2>Turn by turn</h2>${r.cues.length < 3 ? '<p class="sub">This follows the exact line you rode, so there are no turns to call out.</p>' : ''}<ol class="cues">${r.cues.map(c => { const t = TURN[c.t] || TURN.straight; return `<li>${ic(t[0]).replace('class="ic"', `class="ic ${t[1]}"`)}<span>${t[2]}${c.name ? (c.t === 'start' ? ' on ' : c.t === 'straight' ? ' onto ' : ' on ') + `<b>${esc(c.name)}</b>` : ''}</span><em>${(c.d / MI).toFixed(1)}</em></li>`; }).join('')}</ol></section>
     <section class="out"><a target="_blank" rel="noopener" href="${esc(gmaps(r))}">Open in Google Maps</a><button data-act="gpx">Get GPX for a bike computer</button><p class="fine">Google Maps follows the same shape but may swap a street or two.</p></section>`;
   }, enter() { const r = S.route; if (!r) return; map.showRoutes([{ id: 0, line: r.line, selected: true }], { fit: true }); drawStops(r.stop && [{ kind: 'c', ...r.stop }]); wireProf($('#view'), r.prof, r.line); }
 };
@@ -147,7 +150,7 @@ V.log = {
     const s = Stats.summary(R, now), c = cfg(), wk = Stats.weekly(R, now, 12), top = Math.max(c.goal || 0, ...wk.map(w => w.miles), 5);
     return `<div class="logtop"><h1><b>${s.week.miles.toFixed(1)}</b> miles this week</h1><button class="round" data-act="add" aria-label="Add a ride">${ic('plus')}</button></div>
     <p class="sub">${c.goal ? (s.week.miles >= c.goal ? `Goal of ${c.goal} met.` : `${(c.goal - s.week.miles).toFixed(1)} to go to your goal of ${c.goal}.`) + ' ' : ''}${s.streak && s.streak.current > 1 ? `${s.streak.current} weeks in a row.` : ''}</p>
-    <figure class="weeks"><div style="${c.goal ? `--g:${c.goal / top}` : ''}" class="${c.goal ? 'goal' : ''}">${wk.map((w, i) => `<button data-act="wk" data-t="${esc(`Week of ${new Date(w.start).toLocaleDateString([], { month: 'short', day: 'numeric' })}: ${w.miles.toFixed(1)} miles, ${plural(w.rides, 'ride')}`)}" aria-label="${esc(`Week of ${w.label}: ${w.miles.toFixed(1)} miles`)}" class="${i === wk.length - 1 ? 'now' : ''}"><i style="height:${w.miles / top * 100}%"></i></button>`).join('')}${c.goal ? `<span>Goal ${c.goal}</span>` : ''}</div><figcaption id="wkcap">Miles a week, last 12 weeks</figcaption></figure>
+    <figure class="weeks"><div style="${c.goal ? `--g:${c.goal / top}` : ''}" class="${c.goal ? 'goal' : ''}">${wk.map((w, i) => `<button data-act="wk" data-t="${esc(`Week of ${new Date(w.start).toLocaleDateString([], { month: 'short', day: 'numeric' })}: ${w.miles.toFixed(1)} miles, ${plural(w.rides, 'ride')}`)}" aria-label="${esc(`Week of ${w.label}: ${w.miles.toFixed(1)} miles`)}" class="${i === wk.length - 1 ? 'now' : ''}"><i style="height:${w.miles / top * 100}%"></i></button>`).join('')}</div><figcaption id="wkcap">Miles a week, last 12 weeks${c.goal ? `. Dashed line is your goal of ${c.goal}` : ''}</figcaption></figure>
     <dl class="tiles"><div><dt>This year</dt><dd>${Math.round(s.year.miles).toLocaleString()} mi</dd></div><div><dt>Rides</dt><dd>${s.year.rides}</dd></div><div><dt>Climbed</dt><dd>${(Math.round(s.year.climbFt / 10) * 10).toLocaleString()} ft</dd></div></dl>
     ${bests(R)}
     <h2>All rides</h2><div class="list" id="rl">${R.slice(0, S.more || 40).map(row).join('')}</div>${R.length > (S.more || 40) ? '<button class="wide" data-act="moreRides">Show older rides</button>' : ''}`;
@@ -156,8 +159,7 @@ V.log = {
 const row = r => `<button data-act="past" data-id="${esc(r.id)}">${r.line ? MapView.glyph(r.line, 46) : `<i class="nog">${ic('bike')}</i>`}<span><b>${esc(r.name)}</b>${day(r.date)}, ${mi(r.meters)} mi${r.movingMs ? ', ' + dur(r.movingMs) : ''}</span>${mini(r.rating)}</button>`;
 function bests(R) {
   const b = Stats.records(R), o = []; const add = (l, v, id) => v && o.push(`<button ${id ? `data-act="past" data-id="${esc(id)}"` : 'disabled'}><span>${l}</span><b>${v}</b></button>`);
-  const rid = x => x && (x.id || (x.ride && x.ride.id));
-  if (R.length > 1) { const L = R.reduce((a, r) => r.meters > a.meters ? r : a), C = R.reduce((a, r) => (r.up || 0) > (a.up || 0) ? r : a), F = R.filter(r => r.movingMs && r.meters > 5 * MI).sort((a, z) => z.meters / z.movingMs - a.meters / a.movingMs)[0]; add('Longest', mi(L.meters) + ' mi', L.id); if (C.up) add('Most climbing', ft(C.up).toLocaleString() + ' ft', C.id); if (F) add('Fastest average', (F.meters / MI / (F.movingMs / 36e5)).toFixed(1) + ' mph', F.id); }
+  if (R.length > 1) { if (b.longest) add('Longest', mi(b.longest.miles * MI) + ' mi', b.longest.id); if (b.climb) add('Most climbing', ft(b.climb.feet / FT).toLocaleString() + ' ft', b.climb.id); if (b.fastest) add('Fastest average', b.fastest.mph.toFixed(1) + ' mph', b.fastest.id); }
   const lb = S.segs.length ? Stats.leaderboard(R, S.segs).filter(x => x.best).sort((a, z) => z.count - a.count).slice(0, 5) : [];
   return (o.length ? `<h2>Bests</h2><div class="bests">${o.join('')}</div>` : '') + (lb.length ? `<h2>Local stretches</h2><div class="segs">${lb.map(x => { const g = S.segs.find(q => q.id === x.id) || {}; return `<button data-act="seg" data-id="${esc(x.id)}"><span><b>${esc(g.name)}</b>${mi(g.meters)} mi, ridden ${plural(x.count, 'time')}</span><em>${clockT((x.best.seconds ?? x.best) * 1000)}</em></button>`; }).join('')}</div>` : '');
 }
@@ -180,22 +182,21 @@ V.add = {
   enter() { map.clearRoutes(); }
 };
 V.draw = {
-  size: 'peek', html: () => `<div class="drawbar"><div><h1 id="dw-n"></h1><p id="dw-h" class="sub"></p></div><div class="acts"><button data-act="undo">Undo</button><button data-act="loopit">Close the loop</button></div><div class="acts"><button class="go" data-act="drawlog">Log it as a ride</button><button data-act="drawride">Use as a route</button><button data-act="drawx">Cancel</button></div></div>`,
+  size: 'half', html: () => `<div class="drawbar"><div><h1 id="dw-n"></h1><p id="dw-h" class="sub"></p></div><div class="acts"><button data-act="undo">Undo</button><button data-act="loopit">Close the loop</button></div><div class="acts"><button class="go" data-act="drawlog">Log it as a ride</button><button data-act="drawride">Use as a route</button><button data-act="drawx">Cancel</button></div></div>`,
   enter() { map.clearRoutes(); drawing(); }, leave() { map.showDraft([], null); }
 };
-async function drawing() { const n = S.draw.length; let d = null; if (n > 1) d = await Work('trace', { points: S.draw }).catch(() => null); if (S.view !== 'draw' || n !== S.draw.length) return; S.drawn = d; map.showDraft(S.draw, d && d.line); $('#dw-n').textContent = d ? `${mi(d.meters)} miles` : 'Tap where it starts'; $('#dw-h').textContent = d ? `${ft(d.up)} ft up. Keep tapping to go on.` : n ? 'Now tap somewhere further along.' : 'Then tap points along the way.'; }
+async function drawing() { const n = S.draw.length; let d = null; if (n > 1) d = await Work('trace', { points: S.draw }).catch(() => null); if (S.view !== 'draw' || n !== S.draw.length) return; S.drawn = d; map.showDraft(S.draw, d && d.line); $('#dw-n').textContent = d ? `${mi(d.meters)} miles` : 'Tap where it starts'; $('#dw-h').textContent = d ? `${ft(d.up)} ft up. Keep tapping to go on.` : n ? 'Now tap somewhere further along.' : 'Then tap points along the way.'; layout(); }
 const toRide = (r, x = {}) => ({ id: Store.id(), name: r.name || 'Ride', date: Date.now(), meters: r.meters, movingMs: null, elapsedMs: null, up: r.up || 0, rating: 0, tags: [], note: '', line: r.line || null, t: null, feat: r.feat || null, prof: r.prof || null, source: 'plan', ...x });
 const pend = (r, editing, stored) => { S.pending = { ...JSON.parse(JSON.stringify(r)), editing: !!editing, stored: !!stored }; S.pending.tags = S.pending.tags || []; if (!Store.ls.set('pending', S.pending)) toast('This phone is low on space. Save this ride before you close the app.'); };
 V.rate = {
   size: 'full', html() {
-    const p = S.pending; if (!p) return go('log'), ''; const d = new Date(p.date), loc = new Date(p.date - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16), ms = p.editing ? [] : Stats.milestones(rides().filter(r => r.id !== p.id), p, S.segs), typed = !p.line, mt = p.movingMs ? Math.round(p.movingMs / 6e4) : 0;
-    return `<h1>${p.editing ? 'Edit ride' : 'How was it?'}</h1><div class="bigstars">${starRow(p.rating, 'stars')}<p id="starw">${STARS[p.rating] || 'Tap a star'}</p></div>
+    const p = S.pending; if (!p) return go('log'), ''; const d = new Date(p.date), loc = new Date(p.date - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16), ms = p.editing || !(p.meters > 0) ? [] : Stats.milestones(rides().filter(r => r.id !== p.id), p, S.segs), typed = !p.line, mt = p.movingMs ? Math.round(p.movingMs / 6e4) : 0;
+    const when = `<label class="w">When<input id="f-date" type="datetime-local" value="${loc}"></label>`, far = `${typed ? `<label>Miles<input id="f-mi" type="number" inputmode="decimal" min="0.1" max="200" step="0.1" value="${p.meters ? mi(p.meters) : ''}"></label>` : ''}${p.source !== 'gps' ? `<label>Hours<input id="f-h" type="number" inputmode="numeric" min="0" max="23" value="${mt ? Math.floor(mt / 60) : ''}"></label><label>Minutes<input id="f-m" type="number" inputmode="numeric" min="0" max="59" value="${mt ? mt % 60 : ''}"></label>` : ''}`;
+    return `<h1>${p.editing ? 'Edit ride' : typed ? 'How far did you go?' : 'How was it?'}</h1>${typed ? `<div class="form first">${far}${when}</div>` : ''}<div class="bigstars">${starRow(p.rating, 'stars')}<p id="starw">${STARS[p.rating] || 'Tap a star'}</p></div>
     ${p.line ? `<div class="recap">${MapView.glyph(p.line, 74)}<p class="nums big"><b>${mi(p.meters)}</b> mi ${p.movingMs > 6e4 ? `<b>${dur(p.movingMs)}</b> ` : ''}<b>${ft(p.up)}</b> ft up</p></div>` : ''}
     ${ms.length ? `<ul class="miles">${ms.map(m => `<li>${ic('flag')}${esc(m.text || m)}</li>`).join('')}</ul>` : ''}
     <fieldset><legend>What did you like?</legend><div class="chips">${GOOD.map(tag).join('')}</div></fieldset><fieldset><legend>Anything bug you?</legend><div class="chips">${BAD.map(tag).join('')}</div></fieldset>
-    <div class="form"><label class="w">Name<input id="f-name" value="${esc(p.name)}" maxlength="80" autocomplete="off"></label><label class="w">Notes<textarea id="f-note" rows="2" maxlength="1000" placeholder="Wind, potholes, a good bakery">${esc(p.note)}</textarea></label>
-    <label class="w">When<input id="f-date" type="datetime-local" value="${loc}"></label>${typed ? `<label>Miles<input id="f-mi" type="number" inputmode="decimal" min="0.1" max="200" step="0.1" value="${p.meters ? mi(p.meters) : ''}"></label>` : ''}
-    ${p.source !== 'gps' ? `<label>Hours<input id="f-h" type="number" inputmode="numeric" min="0" max="23" value="${mt ? Math.floor(mt / 60) : ''}"></label><label>Minutes<input id="f-m" type="number" inputmode="numeric" min="0" max="59" value="${mt ? mt % 60 : ''}"></label>` : ''}</div>
+    <div class="form"><label class="w">Name<input id="f-name" value="${esc(p.name)}" maxlength="80" autocomplete="off"></label><label class="w">Notes<textarea id="f-note" rows="2" maxlength="1000" placeholder="Wind, potholes, a good bakery">${esc(p.note)}</textarea></label>${typed ? '' : when + far}</div>
     <div class="stick"><button class="go wide" data-act="keep">Save ride</button><button class="plain" data-act="toss">${p.editing ? 'Cancel' : 'Throw it away'}</button></div>`;
   }, enter() { map.clearHeat(); if (S.pending && S.pending.line) map.showRoutes([{ id: 0, line: S.pending.line, selected: true }], { fit: true }); else map.clearRoutes(); }
 };
@@ -220,7 +221,7 @@ V.you = {
   }, enter() { map.clearRoutes(); showMarks(); }
 };
 V.welcome = {
-  size: 'half', html: () => `${cfg().home ? back('you') : ''}<h1>${cfg().home ? 'Move home' : 'Where do you ride from?'}</h1><p class="sub">Search for your street, then tap your spot on the map. It's stored only with your rides.</p>${search('home')}`, enter() { map.clearRoutes(); wireSearch(); map.center(home(), 14); }
+  size: 'half', html: () => `${cfg().home ? back('you') : ''}<h1>${cfg().home ? 'Move home' : 'Where do you ride from?'}</h1><p class="sub">Search for your street, then tap your spot on the map. It's stored only with your rides.</p><div id="spot"></div>${geo ? `<div class="acts"><button data-act="fromhere">${ic('locate')}Where I am</button></div>` : ''}${search('home')}`, enter() { S.spot = null; map.clearRoutes(); wireSearch(); map.center(home(), 14); }, leave() { map.setHome(cfg().home || null); }
 };
 V.pick = {
   size: 'half', html: () => `${back('ride')}<h1>${S.picking === 'via' ? 'Pass through' : 'Start from'}</h1>${S.picking === 'via' ? `<p class="sub">Search, or tap the map.</p><div class="acts"><button data-act="setvia">Anywhere</button></div>` : `<div class="acts"><button data-act="fromhome">${ic('home')}Home</button>${geo ? `<button data-act="fromhere">${ic('locate')}Where I am</button>` : ''}</div>`}${search(S.picking)}`, enter() { map.clearRoutes(); if (S.picking === 'via') { S.stops = true; drawStops(); } wireSearch(); }, leave() { S.stops = $('#t-stops').getAttribute('aria-pressed') === 'true'; }
@@ -232,12 +233,33 @@ function buildIndex() {
   index = [...T.filter(t => t[0] < 5).map(t => ({ n: t[1], s: 'Town', lat: t[2], lon: t[3], w: 5 - t[0] })), ...roadsRaw.stops.map(s => ({ n: s[1], s: ({ c: 'Coffee', p: 'Park', b: 'Beach', v: 'Viewpoint' }[s[0]] || 'Place') + ', ' + near([s[2], s[3]]), lat: s[2], lon: s[3], w: 2 }))];
   const seen = new Map(); for (const e of roadsRaw.edges) { if (!e[6]) continue; const p = roadsRaw.nodes[e[0]], k = e[6]; let a = seen.get(k); if (!a) seen.set(k, a = []); if (a.some(q => Engine.dist(q, p) < 2500)) continue; a.push(p); index.push({ n: roadsRaw.names[k], s: null, p, lat: p[0], lon: p[1], w: 0, near }); }
 }
+const SHORT = { ave: 'avenue', av: 'avenue', rd: 'road', st: 'street', dr: 'drive', ln: 'lane', pl: 'place', blvd: 'boulevard', pkwy: 'parkway', ct: 'court', ter: 'terrace', terr: 'terrace', cir: 'circle', sq: 'square', hwy: 'highway', n: 'north', s: 'south', e: 'east', w: 'west', mt: 'mount' };
+const town = x => x.town ?? (x.town = x.near ? x.near([x.lat, x.lon]) : x.s);
+/* every word has to start a word of the name or of the town it's in, and at least one has to be the name's */
+function lookup(said, H) {
+  const out = [], has = (words, w) => words.some(q => q.startsWith(w) || (SHORT[w] && q === SHORT[w]));
+  for (const x of index) {
+    const words = x.words || (x.words = x.n.toLowerCase().replace(/['’.]/g, '').split(/[^a-z0-9]+/)), miss = said.filter(w => !has(words, w)); if (miss.length === said.length) continue;
+    if (miss.length) { if (said.length - miss.length === 1 && Object.values(SHORT).includes(SHORT[said.find(w => !miss.includes(w))])) continue; const t = town(x).toLowerCase().split(/[^a-z]+/); if (!miss.every(w => has(t, w))) continue; }
+    out.push([(has(words.slice(0, 1), said[0]) ? 0 : 4) + (words.length - said.length + miss.length) * .5 + Engine.dist([H.lat, H.lon], [x.lat, x.lon]) / 1500 - x.w, x]);
+  }
+  return out;
+}
 function wireSearch() {
   const q = $('#q'), box = $('#hits'); if (!index) buildIndex(); const H = home();
-  q.oninput = () => { const t = q.value.trim().toLowerCase().replace(/\bave?\b/, 'ave').replace(/^\d+\s+/, ''); if (t.length < 2) return box.innerHTML = ''; const m = []; for (const x of index) { const n = x.n.toLowerCase(), i = n.indexOf(t); if (i < 0) continue; m.push([(i === 0 ? 0 : n[i - 1] === ' ' ? 4 : 12) + Engine.dist([H.lat, H.lon], [x.lat, x.lon]) / 1500 - x.w, x]); } m.sort((a, b) => a[0] - b[0]); S.hits = m.slice(0, 7).map(a => a[1]); box.innerHTML = S.hits.map((x, i) => `<button data-act="hit" data-i="${i}">${ic('pin')}<span><b>${esc(x.n)}</b>${esc(x.s || x.near([x.lat, x.lon]))}</span></button>`).join('') || '<p class="sub">Nothing by that name on this map.</p>'; };
+  const ask = () => {
+    const said = q.value.toLowerCase().replace(/['’.]/g, '').split(/[^a-z0-9]+/).filter(w => w && w !== 'ny' && !/^\d{5}$/.test(w)); if (said.length > 1 && /^\d+$/.test(said[0])) said.shift();
+    if (said.join('').length < 2) { S.hits = []; box.innerHTML = ''; return; }
+    let m = []; for (let k = said.length; k && !m.length; k--) m = lookup(said.slice(0, k), H);
+    S.hits = m.sort((a, b) => a[0] - b[0]).slice(0, 7).map(a => a[1]); box.innerHTML = S.hits.map((x, i) => `<button data-act="hit" data-i="${i}">${ic('pin')}<span><b>${esc(x.n)}</b>${esc(x.s || town(x))}</span></button>`).join('') || '<p class="sub">Nothing by that name on this map.</p>';
+  };
+  q.oninput = ask; q.onkeydown = e => { if (e.key === 'Enter' && S.hits && S.hits.length) { e.preventDefault(); q.blur(); A.hit({ dataset: { i: 0 } }); } };
 }
 async function chose(p) {                          // a place was picked by search or by tapping
-  if (S.view === 'welcome') { const r = await Work('road', p); const at = { lat: p.lat, lon: p.lon, label: p.tap ? (r ? r.name : 'Home') : p.label || (r && r.name) || 'Home' }; await setCfg({ home: at }); S.start = null; S.routes = []; map.setHome(at); toast(p.tap ? 'Home is set.' : `Home is set to ${at.label}. Tap your exact spot if it's off.`, p.tap ? '' : 'Done', () => go('ride')); if (p.tap) go('ride'); else map.center(at, 16); return; }
+  if (S.view === 'welcome') {
+    const r = await Work('road', p).catch(() => null), at = { lat: p.lat, lon: p.lon, label: p.tap || p.here ? (r ? r.name : 'Home') : p.label || (r && r.name) || 'Home' }; if (S.view !== 'welcome') return; S.spot = at; map.setHome(at);
+    $('#spot').innerHTML = `<button class="go wide" data-act="sethome">${ic('home')}Use this spot</button><p class="sub">${esc(at.label)}. Tap the map to move it.</p>`; $('#q').value = ''; $('#hits').innerHTML = ''; $('#sheet').scrollTop = 0; if (!p.tap) map.center(at, 16); return;
+  }
   if (S.picking === 'via') S.via = { lat: p.lat, lon: p.lon, label: p.label || 'Spot on the map' }; else S.start = { lat: p.lat, lon: p.lon, label: p.label || 'Spot on the map' };
   map.setStart(S.start); S.routes = []; go('ride');
 }
@@ -251,7 +273,7 @@ function begin(r) { if (S.rec) return; if (geo) try { speechSynthesis.speak(new 
 function hudOpen() {
   document.body.classList.add('riding'); if (location.hash !== '#riding') history.pushState(null, '', '#riding'); $('#hud').hidden = false; $('#pop').hidden = true; const r = S.liveRoute;
   $('#hud').innerHTML = `<div class="cue" id="h-cue"></div><div class="dash"><p id="h-gps"></p><div class="gauges"><div><b id="h-mi">0.0</b><span>miles</span></div><div><b id="h-t">0:00</b><span>moving</span></div><div><b id="h-s">0</b><span id="h-sl">mph</span></div></div><div class="ctl"><button data-act="mute" aria-label="Spoken directions" id="h-v">${ic(cfg().voice ? 'sound' : 'mute')}</button><button class="go" data-act="pause" id="h-p">${ic('pause')}Pause</button><button data-act="finish">Finish</button><button data-act="recenter" aria-label="Follow me">${ic('locate')}</button></div><button class="plain" data-act="takehome">Take me home from here</button></div>`;
-  S.lastP = null; S.zoomed = false; toastOff(); map.clearHeat(); map.showStops([]); map.showTrack([]); live(S.live || { status: 'waiting', gps: geo ? 'waiting' : 'none', meters: 0, movingMs: 0, mph: 0 }); layout();
+  S.lastP = null; S.zoomed = false; toastOff(); map.clearHeat(); map.showStops([]); map.showTrack([]); live(S.live || { status: 'waiting', gps: geo ? 'waiting' : 'none', meters: 0, movingMs: 0, mph: 0 }); layout(); setTimeout(() => { if (S.rec && S.zoomed) map.follow(true); }, 500);
   if (r) map.showRoutes([{ id: 0, line: r.line, selected: true }], { fit: true }); else map.clearRoutes(); map.follow(!!geo);
 }
 function live(s) {
@@ -299,19 +321,20 @@ async function give(name, text) {
 }
 const slug = s => (s || 'ride').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'ride';
 $('#file').onchange = async e => {
-  const F = [...e.target.files]; e.target.value = ''; const got = []; let bad = '', dup = 0; const R = rides();
+  const F = [...e.target.files]; e.target.value = ''; const got = [], miss = []; let bad = '', dup = 0; const R = rides();
   for (const f of F) try {
-    if (/\.json$/i.test(f.name)) { const b = JSON.parse(await f.text()); if (b.app !== 'long-way-home') throw new Error("That file isn't a Long Way Home backup."); let n = 0; for (const c of ['rides', 'saved', 'marks', 'settings']) for (const d of b[c] || []) if (d && d.id) { await Store.put(c, d); n += c === 'rides'; } toast(`Restored ${plural(n, 'ride')}.`); S.routes = []; show(); continue; }
+    if (/\.json$/i.test(f.name)) { let b; try { b = JSON.parse(await f.text()); } catch { throw new Error('That backup is damaged or cut short. Try saving it again.'); } if (!b || b.app !== 'long-way-home') throw new Error("That file isn't a Long Way Home backup."); let n = 0; for (const c of ['rides', 'saved', 'marks', 'settings']) for (const d of b[c] || []) if (d && d.id) { await Store.put(c, d); n += c === 'rides'; } toast(`Restored ${plural(n, 'ride')}.`); S.routes = []; show(); continue; }
     for (const t of await Stats.parseFile(f.name, await f.arrayBuffer())) {
-      const P = [], tt = []; t.points.forEach((p, i) => { if (!P.length || Engine.dist(p, P[P.length - 1]) > 8.2) { P.push(p); if (t.times) tt.push(t.times[i]); } }); if (P.length < 3) continue;
+      const P = [], tt = []; t.points.forEach((p, i) => { if (!P.length || Engine.dist(p, P[P.length - 1]) > 8.2) { P.push(p); if (t.times) tt.push(t.times[i]); } }); if (P.length < 3) { bad = 'That ride is too short to add.'; miss.push(f.name); continue; }
       const d = await Work('track', { line: Engine.encodeLine(P) }), date = t.date ? +new Date(t.date) : Date.now(); if (R.concat(got).some(r => Math.abs(r.date - date) < 6e4 && Math.abs(r.meters - d.meters) < 300)) { dup++; continue; }
       const s0 = tt[0], el = tt.length ? (tt[tt.length - 1] - s0) * 1000 : null; let mv = 0; for (let i = 1; i < tt.length; i++) { const dt = tt[i] - tt[i - 1], v = Engine.dist(P[i - 1], P[i]) / (dt || 1); if (dt < 60 && v > .7 || v > 1.2) mv += dt; }
       const sm = d.line && Engine.decodeLine(d.line).length === P.length; got.push(toRide({ name: t.name || d.name || f.name.replace(/\.\w+(\.gz)?$/, ''), meters: d.meters, up: d.up, line: sm ? d.line : Engine.encodeLine(P), feat: d.cover > .4 ? d.feat : null, prof: d.prof }, { source: 'import', date, elapsedMs: el, movingMs: mv ? mv * 1000 : null, t: tt.length === P.length ? Stats.encodeTimes(tt.map(x => x - s0)) : null }));
     }
-  } catch (x) { bad = x.message || `Couldn't read ${f.name}.`; }
-  if (got.length === 1) { pend(got[0]); return go('rate'); }
-  for (const r of got) await Store.put('rides', r).catch(fail);
-  if (got.length) { toast(`Added ${got.length} rides. Tap one to rate it.`); go('log'); } else if (bad) toast(bad); else if (dup) toast(dup === 1 ? 'You already have that ride.' : 'You already have those rides.');
+  } catch (x) { bad = x.message || `Couldn't read ${f.name}.`; miss.push(f.name); }
+  const but = miss.length ? miss.length === 1 ? ` Couldn't use ${miss[0]}.` : ` Couldn't use ${miss.length} of the files.` : dup ? ` ${dup === 1 ? 'One was' : dup + ' were'} already here.` : '';
+  if (got.length === 1) { pend(got[0]); go('rate'); if (but) toast(but.trim()); return; }
+  let n = 0; for (const r of got) try { await Store.put('rides', r); n++; } catch (e) { fail(e); }
+  if (got.length) { S.routes = []; go('log'); if (n === got.length) toast(`Added ${n} rides. Tap one to rate it.${but}`); } else if (bad) toast(bad); else if (dup) toast(dup === 1 ? 'You already have that ride.' : 'You already have those rides.');
 };
 
 /* ---------- actions ---------- */
@@ -330,20 +353,23 @@ const A = {
   gpx() { give(slug(S.route.name) + '.gpx', Stats.toGPX(S.route)); }, gpxr(b) { const r = Store.get('rides', b.dataset.id); give(slug(r.name) + '.gpx', Stats.toGPX(r)); },
   see(b) { sheetTo(wide.matches ? 'half' : 'peek'); map.center({ lat: +b.dataset.lat, lon: +b.dataset.lon }, 15); map.setCursor([+b.dataset.lat, +b.dataset.lon]); },
   pick(b) { S.picking = b.dataset.k; go('pick'); }, welcome() { go('welcome'); }, setvia() { S.via = null; S.routes = []; go('ride'); }, fromhome() { S.start = null; map.setStart(null); S.routes = []; go('ride'); },
-  async fromhere() { const p = await whereami(); if (p) chose({ ...p, label: 'Where I am' }); },
+  async fromhere() { const p = await whereami(); if (p) chose({ ...p, label: 'Where I am', here: true }); },
+  async sethome() { const at = S.spot; if (!at) return; await setCfg({ home: at }); S.start = null; map.setStart(null); S.routes = []; go('ride'); toast('Home is set.'); },
   hit(b) { const x = S.hits[+b.dataset.i]; chose({ lat: x.lat, lon: x.lon, label: x.n }); },
   add() { go('add'); }, import() { $('#file').click(); }, typed() { pend(toRide({ name: 'Ride', meters: 0 }, { source: 'manual' })); go('rate'); },
   draw() { S.draw = []; S.drawn = null; go('draw'); }, undo() { S.draw.pop(); drawing(); }, loopit() { if (S.draw.length > 1) { S.draw.push(S.draw[0]); drawing(); } }, drawx() { S.draw = []; history.length > 1 ? history.back() : go('ride'); },
   drawlog() { if (!S.drawn) return toast('Tap at least two points first.'); pend(toRide(S.drawn, { source: 'draw' })); go('rate'); }, drawride() { if (!S.drawn) return toast('Tap at least two points first.'); S.route = S.drawn; go('route'); },
   past(b) { S.past = b.dataset.id; go('past'); }, moreRides() { S.more = (S.more || 40) + 60; show(true); }, wk(b) { $('#wkcap').textContent = b.dataset.t; },
   seg(b) { const g = S.segs.find(x => x.id === b.dataset.id); if (!g) return; map.showRoutes([{ id: 0, line: g.line, selected: true }], { fit: true }); if (!wide.matches) sheetTo('peek'); },
-  async rerate(b) { const r = { ...Store.get('rides', b.dataset.id), rating: +b.dataset.n }; Store.put('rides', r).catch(fail); show(true); toast('Got it. Suggestions updated.'); },
-  async again(b) { const r = Store.get('rides', b.dataset.id); const pts = Engine.decodeLine(r.line), n = Math.min(40, Math.max(6, Math.round(r.meters / 500))), w = []; for (let i = 0; i <= n; i++) w.push(pts[Math.round((pts.length - 1) * i / n)]); const d = await Work('trace', { points: w }).catch(() => null); S.route = d && Math.abs(d.meters / r.meters - 1) < .12 ? { ...d, name: r.name } : { ...r, id: null, cues: [{ d: 0, t: 'start', name: '', at: pts[0] }, { d: r.meters, t: 'finish', name: '', at: pts[pts.length - 1] }] }; go('route'); },
+  async rerate(b) { const r = { ...Store.get('rides', b.dataset.id), rating: +b.dataset.n }; Store.put('rides', r).catch(fail); S.routes = []; show(true); toast('Got it. Suggestions updated.'); },
+  async again(b) { const r = Store.get('rides', b.dataset.id), pts = Engine.decodeLine(r.line), d = await Work('again', { line: r.line }).catch(() => null); S.route = d ? { ...d, name: r.name } : { ...r, id: null, cues: [{ d: 0, t: 'start', name: '', at: pts[0] }, { d: r.meters, t: 'finish', name: '', at: pts[pts.length - 1] }] }; go('route'); },
   edit(b) { pend(Store.get('rides', b.dataset.id), true); go('rate'); },
-  async del(b) { const r = Store.get('rides', b.dataset.id); await Store.del('rides', r.id); go('log'); toast('Ride deleted.', 'Undo', () => Store.put('rides', r).then(() => show())); },
+  async del(b) { const r = Store.get('rides', b.dataset.id); await Store.del('rides', r.id); S.routes = []; go('log'); toast('Ride deleted.', 'Undo', () => Store.put('rides', r).then(() => { S.routes = []; show(); }).catch(fail)); },
   stars(b) { S.pending.rating = +b.dataset.n; pull(); document.querySelectorAll('.bigstars button').forEach((x, i) => { x.classList.toggle('on', i < S.pending.rating); x.setAttribute('aria-checked', i + 1 === S.pending.rating); }); $('#starw').textContent = STARS[S.pending.rating]; },
   tag(b) { const k = b.dataset.k, t = S.pending.tags, i = t.indexOf(k); i < 0 ? t.push(k) : t.splice(i, 1); b.setAttribute('aria-pressed', i < 0); pull(); },
-  async keep() { pull(); const { editing, stored, ...r } = S.pending; if (!(r.meters > 100)) { toast('Add the miles first.'); const m = $('#f-mi'); if (m) m.focus(); return; } r.name = r.name || 'Ride'; try { await Store.put('rides', r); } catch (e) { return fail(e); } S.pending = null; Store.ls.set('pending', null); S.past = r.id; S.routes = []; go(editing ? 'past' : 'log'); toast(r.rating ? 'Saved. Your next loops will reflect it.' : 'Saved.'); },
+  async keep() { pull(); const { editing, stored, ...r } = S.pending; if (!(r.meters > 100)) { toast('Add the miles first.'); const m = $('#f-mi'); if (m) m.focus(); return; }
+    if (r.date > Date.now() + 9e5) { toast('That date is in the future.'); $('#f-date').focus(); return; } const v = r.movingMs ? r.meters / MI / (r.movingMs / 36e5) : 0; if (v > 40 && $('#f-h')) { toast(`${mi(r.meters)} miles in ${dur(r.movingMs)} is ${Math.round(v)} mph. Check the miles and time.`); ($('#f-mi') || $('#f-h')).focus(); return; }
+    r.name = r.name || 'Ride'; try { await Store.put('rides', r); } catch (e) { return fail(e); } S.pending = null; Store.ls.set('pending', null); S.past = r.id; S.routes = []; go(editing ? 'past' : 'log'); toast(r.rating ? 'Saved. Your next loops will reflect it.' : 'Saved.'); },
   async toss() { const p = S.pending, ed = p.editing; if (p.stored) await Store.del('rides', p.id); S.pending = null; Store.ls.set('pending', null); go(ed ? 'past' : 'ride'); if (!ed) toast(p.stored ? 'Ride deleted.' : 'Not saved.', 'Undo', () => { const { editing, stored, ...r } = p; if (stored) Store.put('rides', r).catch(fail); pend(r, false, stored); go('rate'); }); },
   set(b) { setCfg({ [b.dataset.k]: b.dataset.v }); S.routes = []; show(true); }, goal(b) { setCfg({ goal: Math.max(0, Math.min(300, (cfg().goal || 0) + +b.dataset.n)) }); show(true); }, flipset(b) { setCfg({ [b.dataset.k]: !cfg()[b.dataset.k] }); S.routes = []; show(true); },
   unmark(b) { const m = Store.get('marks', b.dataset.id); Store.del('marks', m.id); S.routes = []; show(true); toast(`${m.name} is back to normal.`, 'Undo', () => { Store.put('marks', m); show(true); }); },
@@ -365,12 +391,12 @@ const showMarks = () => map && S.markLines && map.setMarks(S.markLines);
 /* ---------- shell ---------- */
 const SIZE = { peek: .26, half: .61, tall: .72, full: .92 }; let size = 'half';
 function sheetTo(k) { size = k; layout(); }
-function layout() { const h = innerHeight, W = wide.matches, riding = document.body.classList.contains('riding'); document.documentElement.style.setProperty('--sheet', Math.round(h * SIZE[size]) + 'px'); if (!map) return; if (riding) { const d = $('.dash'), q = $('#h-cue'); map.setPadding(W ? { top: 40, right: 40, bottom: 40, left: 440 } : { top: (q ? q.offsetHeight : 0) + 24, right: 24, bottom: (d ? d.offsetHeight : 200) + 20, left: 24 }); } else map.setPadding(W ? { top: 40, right: 70, bottom: 40, left: 460 } : { top: 44, right: 40, bottom: Math.min(h * SIZE[size], h * .74) + 24, left: 28 }); }
+function layout() { const h = innerHeight, W = wide.matches, riding = document.body.classList.contains('riding'), up = S.view === 'draw' && !W ? $('#sheet').offsetHeight : h * SIZE[size]; document.documentElement.style.setProperty('--sheet', Math.round(up) + 'px'); if (!map) return; if (riding) { const d = $('.dash'), q = $('#h-cue'); map.setPadding(W ? { top: 40, right: 40, bottom: 40, left: 440 } : { top: (q ? q.offsetHeight : 0) + 24, right: 24, bottom: (d ? d.offsetHeight : 200) + 20, left: 24 }); } else map.setPadding(W ? { top: 40, right: 70, bottom: 40, left: 460 } : { top: 44, right: 40, bottom: Math.min(up, h * .74) + 24, left: 28 }); }
 { const g = $('#grip'), sh = $('#sheet'); let y0 = null, h0, moved; g.onpointerdown = e => { y0 = e.clientY; h0 = sh.offsetHeight; moved = 0; g.setPointerCapture(e.pointerId); sh.classList.add('drag'); }; g.onpointermove = e => { if (y0 == null) return; moved = Math.max(moved, Math.abs(e.clientY - y0)); document.documentElement.style.setProperty('--sheet', Math.max(90, Math.min(innerHeight * .94, h0 + y0 - e.clientY)) + 'px'); }; const end = () => { if (y0 == null) return; y0 = null; sh.classList.remove('drag'); if (moved < 6) return sheetTo(size === 'peek' ? 'half' : size === 'half' ? 'full' : 'peek'); const f = sh.offsetHeight / innerHeight; sheetTo(Object.entries(SIZE).reduce((a, b) => Math.abs(b[1] - f) < Math.abs(a[1] - f) ? b : a)[0]); }; g.onpointerup = g.onpointercancel = end; g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sheetTo(size === 'full' ? 'half' : 'full'); } }; }
 function show(same) {
   if (!S.ready) return; if (S.rec) { if (location.hash !== '#riding') { history.pushState(null, '', '#riding'); toast('Still tracking. Tap Finish when you\'re done.'); } return; } let k = location.hash.slice(1) || 'ride'; if (!V[k]) k = 'ride'; if ((k === 'route' && !S.route) || (k === 'past' && !Store.get('rides', S.past)) || (k === 'rate' && !S.pending) || (k === 'pick' && !S.picking)) { history.replaceState(null, '', '#ride'); k = 'ride'; }
   const sc = $('#sheet').scrollTop, old = S.view, sig = b => ['act', 'k', 'v', 'n', 'id', 'i'].map(x => b.dataset[x]).join(), ae = document.activeElement, focus = old === k && ae && ae.closest && ae.closest('#view') && ae.dataset.act ? sig(ae) : ''; if (old !== k) { if (V[old] && V[old].leave) V[old].leave(); if (old && Date.now() - toastAt > 400) toastOff(); } S.view = k; $('#pop').hidden = true; map.highlight(null); map.setCursor(null);
-  $('#view').innerHTML = V[k].html(); $('#view').className = 'v-' + k; if (old !== k) sheetTo(V[k].size); $('#sheet').scrollTop = same === true || old === k ? sc : 0;
+  $('#view').innerHTML = V[k].html(); $('#view').className = 'v-' + k; document.body.dataset.view = k; if (old !== k) sheetTo(V[k].size); $('#sheet').scrollTop = same === true || old === k ? sc : 0;
   document.querySelectorAll('#tabs a').forEach(a => a.setAttribute('aria-current', { ride: 'ride', route: 'ride', pick: 'ride', draw: 'ride', log: 'log', past: 'log', add: 'log', rate: 'log', you: 'you', welcome: 'you' }[k] === a.dataset.tab ? 'page' : 'false'));
   if (same !== true || k !== 'log') V[k].enter && V[k].enter();
   if (focus) { const f = [...document.querySelectorAll('#view [data-act]')].find(b => sig(b) === focus); if (f) f.focus({ preventScroll: true }); }

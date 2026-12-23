@@ -1,4 +1,4 @@
-// node --test long-way-home/test/
+// node --test test/*.test.js
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), path = require('path');
 const X = require('../engine.js'), D = f => JSON.parse(fs.readFileSync(path.join(__dirname, '../data', f), 'utf8'));
 const G = new X.Graph(D('roads.json')), map = D('map.json'), S = { lat: 40.932, lon: -73.757 };   // Larchmont village
@@ -77,4 +77,11 @@ test('it learns: rides get better for a rider with their own taste', () => {
     const score = t => avg([10, 13, 16].flatMap(miles => [91, 92, 93].flatMap(seed => G.loops({ ...S, miles, seed, taste: t, mem: M0, budget: 900 }).routes.slice(0, 1))), r => joy(r.feat)), a = score(T0), b = score(T);
     console.log(`  ${who}: untrained ${a.toFixed(2)} -> trained ${b.toFixed(2)} hidden stars`, JSON.stringify(T.w, (k, v) => typeof v === 'number' ? +v.toFixed(2) : v)); assert.ok(b > a + .15, `${who} ${a} -> ${b}`);
   }
+});
+
+test('riding a past loop again keeps to the same roads, or says it cannot', () => {
+  let n = 0, hit = 0; for (const miles of [5, 8, 12]) for (const seed of [1, 2]) for (const r of run({ miles, seed, budget: 500 })) {
+    n++; const d = G.retrace(X.decodeLine(r.line)); if (!d) continue; hit++; assert.ok(Math.abs(d.meters / r.meters - 1) < .03, `${r.meters} -> ${d.meters}`); assert.ok(d.cues.length > 2);
+  }
+  assert.ok(hit / n >= .8, `${hit} of ${n}`);
 });

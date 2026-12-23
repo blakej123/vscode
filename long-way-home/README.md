@@ -31,7 +31,7 @@ Open http://localhost:8000. Live GPS on a phone needs HTTPS, so host the folder 
 ## Tests
 
 ```
-node --test test/
+node --test test/*.test.js
 ```
 
 ## Rebuilding the map data

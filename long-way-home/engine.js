@@ -334,6 +334,23 @@ GP.trace = function (points, ridden) {
   const arcs = this.through(n, this.traceC, undefined, false, false); return arcs && arcs.length ? this.describe(arcs, ridden) : null;
 };
 
+/* a ride already taken -> the same roads again, with turns. Null unless it really is the same ride. */
+GP.retrace = function (pts, ridden) {
+  const m = this.match(pts), E = m.edges, C = this.traceC || (this.traceC = this.costs({ pref: { quiet: .25, water: 0, green: 0, path: .3, climb: 0 }, paved: false, seed: 0 })), N = this.raw.nodes; if (m.cover < .9 || !E.length) return null;
+  const ends = e => [this.ea[e], this.eb[e]], arcs = []; let at = -1;
+  for (let i = 0; i < E.length; i++) {
+    const e = E[i], [a, b] = ends(e);
+    if (at < 0) { const n = E[i + 1] === undefined ? [] : ends(E[i + 1]), out = n.includes(b) && !n.includes(a) ? b : n.includes(a) && !n.includes(b) ? a : dist(N[a], pts[0]) < dist(N[b], pts[0]) ? b : a; arcs.push(e * 2 + (out === b ? 0 : 1)); at = out; continue; }
+    if (at !== a && at !== b) {                    // a short hole in the match: bridge it
+      const legs = [a, b].map(v => { const l = this.path(at, v, C, null); return l && { l, v, m: this.length(l) }; }).filter(Boolean).sort((x, y) => x.m - y.m)[0]; if (!legs || legs.m > 400) return null;
+      arcs.push(...legs.l); at = legs.v; if (legs.l.length && legs.l[legs.l.length - 1] >> 1 === e) continue;
+    }
+    arcs.push(e * 2 + (at === a ? 0 : 1)); at = at === a ? b : a;
+  }
+  const d = this.describe(arcs, ridden), L = decodeLine(d.line), far = (P, Q) => { let n = 0, off = 0; for (let i = 0; i < P.length; i += 3) { n++; let k = 1e9; for (let j = 1; j < Q.length && k > 45; j++) k = Math.min(k, segDist(P[i], Q[j - 1], Q[j])); if (k > 45) off++; } return off / n; };
+  return Math.abs(d.meters / m.meters - 1) < .03 && far(L, pts) < .02 && far(pts, L) < .02 ? d : null;
+};
+
 /* ---------- finding loops ---------- */
 const MOOD = { water: { pref: { water: 1.5 }, f: ['water', 1.0] }, quiet: { pref: { quiet: .9 }, f: ['quiet', .8] }, green: { pref: { green: 1.8 }, f: ['green', .9] }, path: { pref: { path: 1.8 }, f: ['path', 1.0] }, flat: { pref: { climb: 22 }, f: ['hills', -.9] }, hills: { pref: { climb: -14 }, f: ['hills', .9] }, fresh: { pref: {}, f: ['fresh', .7] } };
 GP.prefs = function (T, moods) {
