@@ -85,3 +85,8 @@ test('riding a past loop again keeps to the same roads, or says it cannot', () =
   }
   assert.ok(hit / n >= .8, `${hit} of ${n}`);
 });
+
+test('explored roads: riding the same loop twice adds nothing new', () => {
+  const a = run({ miles: 8, budget: 500 })[0], x = G.explore([{ id: 'b', date: 2, line: a.line }, { id: 'a', date: 1, line: a.line }, { id: 'c', date: 3 }], [S.lat, S.lon]);
+  assert.ok(x.fresh.a > a.meters * .7 && x.fresh.a <= a.meters * 1.05, `${x.fresh.a} of ${a.meters}`); assert.equal(x.fresh.b, 0); assert.equal(x.unique, x.fresh.a); assert.ok(x.near > 0 && x.near < x.all * .3); assert.equal(x.roads[0].rides, 2);
+});

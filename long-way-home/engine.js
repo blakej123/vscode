@@ -286,6 +286,17 @@ GP.memory = function (rides, marks) {
   for (const m of marks) for (const e of this.road(m.lat, m.lon)) aff[e] = m.kind === 'avoid' ? -3 : 1.2;
   return { aff, ridden };
 };
+/* how much of the map he has covered: different roads, new ground on each ride, share of roads near home */
+GP.explore = function (rides, home, reach = 3 * MI) {
+  const seen = new Uint8Array(this.E), fresh = {}, road = new Map(); let unique = 0, near = 0, all = 0; this.cache = this.cache || new Map();
+  for (const r of [...rides].filter(r => r.line).sort((a, b) => a.date - b.date)) {
+    let m = this.cache.get(r.line), n = 0; if (!m) this.cache.set(r.line, m = [...new Set(this.match(decodeLine(r.line)).edges)]); const names = new Map();
+    for (const e of m) { if (!seen[e]) { seen[e] = 1; n += this.len[e]; } if (this.nm[e]) names.set(this.nm[e], (names.get(this.nm[e]) || 0) + this.len[e]); } fresh[r.id] = n; unique += n;
+    for (const [k, L] of names) if (L > 150) { const q = road.get(k) || { name: this.names[k], rides: 0, meters: 0 }; q.rides++; q.meters += L; road.set(k, q); }
+  }
+  for (let e = 0; e < this.E; e++) if (dist(this.raw.nodes[this.ea[e]], home) < reach && dist(this.raw.nodes[this.eb[e]], home) < reach) { all += this.len[e]; if (seen[e]) near += this.len[e]; }
+  return { unique, fresh, near, all, roads: [...road.values()].sort((a, b) => b.rides - a.rides || b.meters - a.meters).slice(0, 8) };
+};
 /* the stretch of same-named road around a tap */
 GP.road = function (la, lo, reach = 1600) {
   const e0 = this.edgeNear([la, lo], 60); if (e0 < 0) return []; const n = this.nm[e0]; if (!n) return [e0];
