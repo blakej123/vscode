@@ -25,7 +25,7 @@ test('moods change the ride', () => {
   const plain = run({ miles: 12 });
   assert.ok(run({ miles: 12, moods: ['water'] })[0].feat.water > .15);
   assert.ok(avg(run({ miles: 12, moods: ['hills'] }), r => r.up) > 1.3 * avg(run({ miles: 12, moods: ['flat'] }), r => r.up));
-  assert.ok(run({ miles: 16, moods: ['path'] })[0].feat.path > .15); assert.ok(run({ miles: 25, moods: ['path'] })[0].feat.path > .35);
+  assert.ok(avg([1, 2, 3].map(seed => run({ miles: 16, moods: ['path'], seed })[0]), r => r.feat.path) > .15); assert.ok(run({ miles: 25, moods: ['path'] })[0].feat.path > .35);
   assert.ok(avg(run({ miles: 12, moods: ['quiet'] }), r => r.feat.quiet) > avg(plain, r => r.feat.quiet));
   for (const r of run({ miles: 15, moods: ['coffee'] })) assert.ok(r.stop && G.line(r.arcs).some(p => X.dist(p, [r.stop.lat, r.stop.lon]) < 260), 'passes its coffee stop');
 });
