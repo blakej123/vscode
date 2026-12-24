@@ -1,0 +1,170 @@
+{
+ "1-1": {
+  "title": "What you built, piece by piece",
+  "mins": 20
+ },
+ "1-2": {
+  "title": "Commits and branches",
+  "mins": 25
+ },
+ "1-3": {
+  "title": "Pull requests and merging to main",
+  "mins": 30
+ },
+ "1-4": {
+  "title": "Make a change yourself",
+  "mins": 25
+ },
+ "1-5": {
+  "title": "Working with Claude so you actually learn",
+  "mins": 15
+ },
+ "2-1": {
+  "title": "Values and names",
+  "mins": 25
+ },
+ "2-2": {
+  "title": "Functions",
+  "mins": 30
+ },
+ "2-3": {
+  "title": "Decisions",
+  "mins": 30
+ },
+ "2-4": {
+  "title": "Lists and loops",
+  "mins": 30
+ },
+ "2-5": {
+  "title": "Objects",
+  "mins": 30
+ },
+ "2-6": {
+  "title": "Filter, map, reduce",
+  "mins": 40
+ },
+ "2-7": {
+  "title": "Making numbers readable",
+  "mins": 25
+ },
+ "2-8": {
+  "title": "When it breaks",
+  "mins": 30
+ },
+ "2-9": {
+  "title": "Waiting for things",
+  "mins": 30
+ },
+ "2-10": {
+  "title": "Reading code you didn't write",
+  "mins": 35
+ },
+ "3-1": {
+  "title": "HTML is an outline",
+  "mins": 25
+ },
+ "3-2": {
+  "title": "CSS, boxes and rows",
+  "mins": 35
+ },
+ "3-3": {
+  "title": "Making a page respond",
+  "mins": 30
+ },
+ "3-4": {
+  "title": "State first, screen second",
+  "mins": 35
+ },
+ "3-5": {
+  "title": "Remembering things",
+  "mins": 25
+ },
+ "3-6": {
+  "title": "The first security hole",
+  "mins": 25
+ },
+ "4-1": {
+  "title": "The terminal",
+  "mins": 30
+ },
+ "4-2": {
+  "title": "Git, with real files",
+  "mins": 35
+ },
+ "4-3": {
+  "title": "Tests",
+  "mins": 45
+ },
+ "4-4": {
+  "title": "Debugging with evidence",
+  "mins": 40
+ },
+ "4-5": {
+  "title": "TypeScript",
+  "mins": 35
+ },
+ "4-6": {
+  "title": "Robots that check every change",
+  "mins": 30
+ },
+ "5-1": {
+  "title": "What a server is",
+  "mins": 30
+ },
+ "5-2": {
+  "title": "Your first real server",
+  "mins": 40
+ },
+ "5-3": {
+  "title": "Databases and SQL",
+  "mins": 60
+ },
+ "5-4": {
+  "title": "Accounts and logins",
+  "mins": 45
+ },
+ "5-5": {
+  "title": "Putting it on the internet",
+  "mins": 40
+ },
+ "5-6": {
+  "title": "Think like an attacker",
+  "mins": 30
+ },
+ "6-1": {
+  "title": "Give Claude the context",
+  "mins": 30
+ },
+ "6-2": {
+  "title": "Teach Claude to check itself",
+  "mins": 40
+ },
+ "6-3": {
+  "title": "Ask for more",
+  "mins": 25
+ },
+ "6-4": {
+  "title": "Many Claudes at once",
+  "mins": 30
+ },
+ "6-5": {
+  "title": "Work that runs without you",
+  "mins": 30
+ },
+ "7-1": {
+  "title": "Find a problem someone pays for",
+  "mins": 40
+ },
+ "7-2": {
+  "title": "Price and unit economics",
+  "mins": 30
+ },
+ "7-3": {
+  "title": "Taking payments",
+  "mins": 35
+ },
+ "7-4": {
+  "title": "Launch small, learn fast",
+  "mins": 30
+ }
+}

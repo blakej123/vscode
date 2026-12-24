@@ -1,0 +1,8 @@
+[
+  { "name": "Bay Dental", "stage": "active", "added": "2026-01-05", "every": 7, "value": 1200, "touches": ["2026-01-06", "2026-01-20"] },
+  { "name": "Oak Cafe", "stage": "active", "added": "2026-01-12", "every": 7, "value": 300, "touches": [] },
+  { "name": "Dana Lee", "stage": "active", "added": "2026-01-03", "every": 21, "value": 0, "touches": ["2026-01-09"] },
+  { "name": "Hill Street Flats", "stage": "active", "added": "2026-01-15", "every": 14, "value": 2400, "touches": ["2026-01-18"] },
+  { "name": "Priya Shah", "stage": "active", "added": "2026-01-22", "every": 30, "value": 0, "touches": ["2026-01-29"] },
+  { "name": "Rosa's Bakery", "stage": "closed", "added": "2025-12-01", "every": 7, "value": 450, "touches": ["2025-12-02"] }
+]

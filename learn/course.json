@@ -1,0 +1,18 @@
+{
+  "parts": [
+    { "n": 1, "title": "How software ships", "line": "What GitHub is, what merging means, and who's in charge of your live site.", "where": "phone", "lessons": ["1-1", "1-2", "1-3", "1-4", "1-5"] },
+    { "n": 2, "title": "The language", "line": "Read and write real JavaScript, taught from lines in your own bike app.", "where": "phone", "lessons": ["2-1", "2-2", "2-3", "2-4", "2-5", "2-6", "2-7", "2-8", "2-9", "2-10"], "project": 1 },
+    { "n": 3, "title": "The browser", "line": "Put it on a screen, make it respond, and keep strangers' code out.", "where": "phone", "lessons": ["3-1", "3-2", "3-3", "3-4", "3-5", "3-6"], "project": 2 },
+    { "n": 4, "title": "Working like an engineer", "line": "Terminal, tests, types, and robots that check every change.", "where": "computer", "lessons": ["4-1", "4-2", "4-3", "4-4", "4-5", "4-6"], "project": 3 },
+    { "n": 5, "title": "Servers and data", "line": "Logins, databases and security, so other people can rely on it.", "where": "computer", "lessons": ["5-1", "5-2", "5-3", "5-4", "5-5", "5-6"], "project": 4 },
+    { "n": 6, "title": "Running Claude like a pro", "line": "Context, verification, bigger requests, and work that runs without you.", "where": "computer", "lessons": ["6-1", "6-2", "6-3", "6-4", "6-5"] },
+    { "n": 7, "title": "Selling it", "line": "Find the pain, set a price, take a payment, keep a customer.", "where": "computer", "lessons": ["7-1", "7-2", "7-3", "7-4"], "project": 5 }
+  ],
+  "projects": [
+    { "n": 1, "title": "The follow-up engine", "dir": "1-engine", "line": "The brain: who needs to hear from you today? Nine functions, checked by 14 tests." },
+    { "n": 2, "title": "Give it a face", "dir": "2-app", "line": "An app on your phone that you use every day." },
+    { "n": 3, "title": "A real product repository", "dir": "3-product", "line": "Private, typed, tested, and set up so Claude can work on it safely." },
+    { "n": 4, "title": "Many users, one server", "dir": "4-server", "line": "Accounts and a database. A tester that acts like a stranger tries to break in." },
+    { "n": 5, "title": "Five paying customers", "dir": "5-launch", "line": "Price it, take money, fix what they tell you." }
+  ]
+}

@@ -1,0 +1,3 @@
+-- 6. Every customer's name and their total amount_cents won, 0 if none. Highest first, then A to Z.
+-- A plain JOIN drops customers with no match. LEFT JOIN keeps them, with NULL in the gaps.
+-- COALESCE(x, 0) turns a NULL into 0. Put the 'won' condition in the ON part, and ask yourself why.

@@ -1,0 +1,1 @@
+-- 4. Customer name, job and amount_cents for every quote that was won. Biggest first.

@@ -1,0 +1,1 @@
+-- 2. The job and amount_cents of quotes still waiting (status 'sent') worth $400 or more, biggest first.
