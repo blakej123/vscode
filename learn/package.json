@@ -1,0 +1,9 @@
+{
+  "name": "zero-to-shipped",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.js",
+    "selftest": "node --test test/course.test.js"
+  }
+}

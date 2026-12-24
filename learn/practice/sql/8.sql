@@ -1,0 +1,2 @@
+-- 8. The one your product is built on: customer name, job and amount_cents of every quote that's still 'sent'
+-- and has never been followed up (no touches at all). Biggest first.
