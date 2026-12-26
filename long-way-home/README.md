@@ -38,6 +38,8 @@ Open http://localhost:8000. Live GPS on a phone needs HTTPS, so host the folder 
 
 **Voice.** Turns are spoken with the browser's own speech, ahead of the turn and again at it. The app has to be open with the screen on; a locked phone stops both speech and GPS. Phones suspend web pages when locked, so Pocket mode stands in for locking: a black screen that ignores touches while the app stays in front. Tracking with the phone truly locked would need a native app.
 
+**Saving.** A ride goes into the log the moment it ends, with nothing to press. Stars, tags and notes added on the next screen save themselves. With little or no GPS the time is kept and the miles can be typed in later. Only a start-and-stop under two minutes that covered less than about 1,000 feet is dropped. Rides stay on the phone; nothing is uploaded.
+
 **Deleting.** Only from a ride's page in the Log, and it takes three presses: Delete, then two questions. The screen after a ride has no delete button. A deleted ride is only marked `gone`: it leaves the log and every total, waits under Recently deleted at the bottom of the Log for 30 days, and is erased the next time the app opens after that.
 
 **Apple Health.** A web page cannot read or write Health directly. In: Health's own Export All Health Data makes an `export.zip`, which the app reads on the phone, taking cycling workouts that have a route. Out: each ride downloads as a FIT file, which needs an importer app from the App Store to get into Health.
