@@ -514,7 +514,7 @@ GP.loops = function (o) {
     let arcs = this.through([home, ...vias, home], cost, keep); if (!arcs || arcs.length < 4) return null;
     arcs = this.relax(arcs, vias.filter(v => !keep.has(v)), cost, win); ran++; const L = this.length(arcs), off = Math.abs(L - D) / D; if (!zones.every(z => arcs.some(a => z.has[this.from(a)]))) return L; if (!best || off < best.off) best = { arcs, off, L, vias, stop, cost }; return L;
   };
-  for (let k = 0; k < tries && Date.now() - t0 < budget * (cands.length < 3 ? 2 : cands.length < 14 ? .6 : .42); k++) {
+  for (let k = 0; k < tries && Date.now() - t0 < budget * (cands.length < 3 ? 4 : cands.length < (D > 50 * MI ? 14 : 8) ? 2 : cands.length < 14 ? .6 : .42); k++) {
     const stop = cafes.length ? cafes[k % cafes.length].s[4] : -1;
     const pulls = top.length > 6 && (stop < 0 ? k % 4 !== 1 : k % 2 === 0), cost = C[k % 3]; best = null;
     const attempt = vias => go(vias, stop, cost, pulls ? 450 : clamp(D * .06, 250, 1600));

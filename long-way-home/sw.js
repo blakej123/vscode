@@ -1,5 +1,5 @@
 /* Keeps the whole app, map included, on the phone so it works with no signal. */
-const V = 'lwh-3';                            // change this on every deploy, or phones keep the old version
+const V = 'lwh-4';                            // change this on every deploy, or phones keep the old version
 const FILES = ['./', 'index.html', 'app.css', 'map.css', 'app.js', 'map.js', 'engine.js', 'worker.js', 'recorder.js', 'stats.js', 'store.js', 'manifest.webmanifest', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/fonts.css', 'vendor/fonts/overpass-latin-wght-normal.woff2', 'vendor/fonts/overpass-latin-wght-italic.woff2', 'data/roads.json', 'data/map.json', 'data/segments.json', 'icons/icon-192.png'];
 addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => caches.has('lwh-1')).then(old => old && skipWaiting())));   // the first release had no Update button, so replace it straight away
 addEventListener('message', e => { if (e.data === 'now') skipWaiting(); });   // he tapped Update
