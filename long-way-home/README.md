@@ -38,6 +38,8 @@ Open http://localhost:8000. Live GPS on a phone needs HTTPS, so host the folder 
 
 **Voice.** Turns are spoken with the browser's own speech, ahead of the turn and again at it. The app has to be open with the screen on; a locked phone stops both speech and GPS. Phones suspend web pages when locked, so Pocket mode stands in for locking: a black screen that ignores touches while the app stays in front. Tracking with the phone truly locked would need a native app.
 
+**Deleting.** Delete takes two taps and is never in the bar with Save. A deleted ride is only marked `gone`: it leaves the log and every total, waits under Recently deleted at the bottom of the Log for 30 days, and is erased the next time the app opens after that.
+
 **Apple Health.** A web page cannot read or write Health directly. In: Health's own Export All Health Data makes an `export.zip`, which the app reads on the phone, taking cycling workouts that have a route. Out: each ride downloads as a FIT file, which needs an importer app from the App Store to get into Health.
 
 **Safety.** Parkways, highways, main roads posted 45 or more and anything posted 50 or more are never used. Busy roads are heavily penalised and any stretch that remains is shown. This comes from road type, speed limit and surroundings in map data, not live traffic.
