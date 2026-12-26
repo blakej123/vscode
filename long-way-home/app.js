@@ -191,8 +191,14 @@ function gmaps(r) { const p = Engine.decodeLine(r.line), f = q => q[0].toFixed(5
 
 /* ---------- log ---------- */
 const BINNED = 'Ride deleted. You can put it back from the Log for 30 days.';
-/* deleting takes two taps. The second has to come after a beat, so a double tap can't do it. */
-function sure(b) { const t = Date.now(), at = +b.dataset.sure || 0; if (at) return t - at > 500; const was = b.innerHTML; b.dataset.sure = t; b.classList.add('sure'); b.textContent = 'Tap again to delete'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.classList.remove('sure'); b.innerHTML = was; } }, 4000); return false; }
+/* Deleting takes three presses: Delete on the ride, then two questions. The answers swap places, so tapping the same spot again keeps the ride. */
+function askDel(id, step) {
+  const r = Store.get('rides', id); if (!r) return; let d = $('#ask'); if (!d) { d = document.createElement('dialog'); d.id = 'ask'; d.setAttribute('aria-labelledby', 'ask-h'); document.body.append(d); }
+  const keep = '<button class="go wide" data-act="delno">Keep it</button>', yes = (act, t) => `<button class="wide" data-act="${act}" data-id="${esc(id)}">${t}</button>`;
+  d.innerHTML = step === 1 ? `<h2 id="ask-h">Delete this ride?</h2><p><b>${esc(r.name)}</b><br>${day(r.date)}, ${mi(r.meters)} mi${r.movingMs ? ', ' + dur(r.movingMs) : ''}</p>${keep}${yes('del2', 'Delete')}` : `<h2 id="ask-h">Are you sure?</h2><p>It comes out of your log and your stats. You can put it back from the bottom of the Log for 30 days.</p>${yes('del3', 'Yes, delete it')}${keep}`;
+  if (!d.open) d.showModal(); d.querySelector('.go').focus({ preventScroll: true });
+}
+const askOff = () => { const d = $('#ask'); if (d && d.open) d.close(); };
 /* a ride with no miles yet (timer only) can't go in the log, so it goes back to the form to be finished */
 async function putBack(id, rate) {
   const d = Store.binned('rides').find(x => x.id === id); if (!d) return; const { gone, ...r } = d, far = r.meters > 0; if (far) try { await Store.restore('rides', id); } catch (e) { return fail(e); }
@@ -232,9 +238,9 @@ V.past = {
     <section id="spl">${splitsHtml(r, S.fine && S.fine.id === r.id && S.fine.line === r.line ? S.fine.H : null)}</section>
     ${profBig(r.prof)}
     ${ef.length ? `<section><h2>Local stretches</h2><div class="segs">${ef.map(x => { const g = S.segs.find(q => q.id === x.id) || {}, l = lb.find(q => q.id === x.id), pr = l && l.best && (l.best.seconds ?? l.best) >= x.seconds - .5; return `<button data-act="seg" data-id="${esc(x.id)}"><span><b>${esc(g.name)}</b>${mi(g.meters)} mi${pr && l.count > 1 ? ', your best' : ''}</span><em>${clockT(x.seconds * 1000)}</em></button>`; }).join('')}</div></section>` : ''}
-    <div class="acts">${r.line ? `<button data-act="again" data-id="${esc(r.id)}">${ic('play')}Ride it again</button>` : ''}<button data-act="edit" data-id="${esc(r.id)}">Edit</button>${r.line ? `<button data-act="favs">${heart()}Favorite a road</button>` : ''}<button data-act="del" data-id="${esc(r.id)}">Delete</button></div>
-    <section><h2>Take it with you</h2><div class="acts">${self.claude ? '' : `<button data-act="fit" data-id="${esc(r.id)}">Apple Health file</button>`}${r.line ? `<button data-act="gpxr" data-id="${esc(r.id)}">GPX file</button>` : ''}</div>${self.claude ? '' : '<p class="fine">Health can\'t open ride files by itself. Share the Apple Health file to an importer app from the App Store, such as Flow Sync or Ride Import, and it adds the ride to Health.</p>'}</section>`;
-  }, enter() { const r = Store.get('rides', S.past); if (!r) return; map.clearHeat(); map.clearRoutes(); if (r.line) { map.showRoutes([{ id: 0, line: r.line, selected: true }], { fit: true }); wireProf($('#view'), r.prof, r.line); if (!S.fine || S.fine.id !== r.id || S.fine.line !== r.line) Work('heights', { line: r.line }).then(H => { S.fine = { id: r.id, line: r.line, H }; const e = $('#spl'); if (S.view === 'past' && S.past === r.id && e) e.innerHTML = splitsHtml(r, H); }).catch(() => {}); } }, leave() { map.highlight(null); }
+    <div class="acts">${r.line ? `<button data-act="again" data-id="${esc(r.id)}">${ic('play')}Ride it again</button>` : ''}<button data-act="edit" data-id="${esc(r.id)}">Edit</button>${r.line ? `<button data-act="favs">${heart()}Favorite a road</button>` : ''}</div>
+    <section><h2>Take it with you</h2><div class="acts">${self.claude ? '' : `<button data-act="fit" data-id="${esc(r.id)}">Apple Health file</button>`}${r.line ? `<button data-act="gpxr" data-id="${esc(r.id)}">GPX file</button>` : ''}</div>${self.claude ? '' : '<p class="fine">Health can\'t open ride files by itself. Share the Apple Health file to an importer app from the App Store, such as Flow Sync or Ride Import, and it adds the ride to Health.</p>'}</section><button class="plain bye" data-act="del" data-id="${esc(r.id)}">Delete this ride</button>`;
+  }, enter() { const r = Store.get('rides', S.past); if (!r) return; map.clearHeat(); map.clearRoutes(); if (r.line) { map.showRoutes([{ id: 0, line: r.line, selected: true }], { fit: true }); wireProf($('#view'), r.prof, r.line); if (!S.fine || S.fine.id !== r.id || S.fine.line !== r.line) Work('heights', { line: r.line }).then(H => { S.fine = { id: r.id, line: r.line, H }; const e = $('#spl'); if (S.view === 'past' && S.past === r.id && e) e.innerHTML = splitsHtml(r, H); }).catch(() => {}); } }, leave() { askOff(); map.highlight(null); }
 };
 
 /* ---------- stats ---------- */
@@ -329,6 +335,7 @@ V.draw = {
 };
 async function drawing() { const n = S.draw.length; let d = null; if (n > 1) d = await Work('trace', { points: S.draw }).catch(() => null); if (S.view !== 'draw' || n !== S.draw.length) return; S.drawn = d; map.showDraft(S.draw, d && d.line); $('#dw-n').textContent = d ? `${mi(d.meters)} miles` : 'Tap where it starts'; $('#dw-h').textContent = d ? `${ft(d.up)} ft up. Keep tapping to go on.` : n ? 'Now tap somewhere further along.' : 'Then tap points along the way.'; layout(); }
 const toRide = (r, x = {}) => ({ id: Store.id(), name: r.name || 'Ride', date: Date.now(), meters: r.meters, movingMs: null, elapsedMs: null, up: r.up || 0, rating: 0, tags: [], note: '', line: r.line || null, t: null, feat: r.feat || null, prof: r.prof || null, source: 'plan', ...x });
+/* stored: the ride was ridden or is already in the log, so the form has no button to drop it. Only the log can delete it. */
 const pend = (r, editing, stored) => { S.pending = { ...JSON.parse(JSON.stringify(r)), editing: !!editing, stored: !!stored }; S.pending.tags = S.pending.tags || []; if (!Store.ls.set('pending', S.pending)) toast('This phone is low on space. Save this ride before you close the app.'); };
 V.rate = {
   size: 'full', html() {
@@ -339,7 +346,7 @@ V.rate = {
     ${ms.length ? `<ul class="miles">${ms.map(m => `<li>${ic('flag')}${esc(m.text || m)}</li>`).join('')}</ul>` : ''}
     <fieldset><legend>What did you like?</legend><div class="chips">${GOOD.map(tag).join('')}</div></fieldset><fieldset><legend>Anything bug you?</legend><div class="chips">${BAD.map(tag).join('')}</div></fieldset>
     <div class="form"><label class="w">Name<input id="f-name" value="${esc(p.name)}" maxlength="80" autocomplete="off"></label><label class="w">Notes<textarea id="f-note" rows="2" maxlength="1000" placeholder="Wind, potholes, a good bakery">${esc(p.note)}</textarea></label>${typed ? '' : when + far}</div>
-    ${p.editing ? '' : '<button class="plain bye" data-act="toss">Delete this ride</button>'}
+    ${p.editing || p.stored ? '' : '<button class="plain bye" data-act="toss">Don\'t add this ride</button>'}
     <div class="stick"><button class="go wide" data-act="keep">Save ride</button>${p.editing ? '<button class="plain" data-act="unedit">Cancel</button>' : ''}</div>`;
   }, enter() { map.clearHeat(); if (S.pending && S.pending.line) map.showRoutes([{ id: 0, line: S.pending.line, selected: true }], { fit: true }); else map.clearRoutes(); }
 };
@@ -486,7 +493,7 @@ async function land(d, r, timerOnly) {
     const P = [d.points[0]], t = [d.t[0]]; for (let i = 1; i < d.points.length; i++) if (Engine.dist(d.points[i], P[P.length - 1]) > 8.2) { P.push(d.points[i]); t.push(d.t[i]); }
     line = Engine.encodeLine(P); ride = toRide({ name: (r && d.completed > .7 && r.name) || 'Ride', meters: d.meters, line }, { source: 'gps', t: Stats.encodeTimes(t), splits: d.splits || [], maxMph: d.maxMph || null });
   } else if (r && timerOnly) ride = toRide(r); else if (timerOnly && d.movingMs > 12e4) ride = toRide({ name: 'Ride', meters: 0 }, { source: 'manual' });
-  if (ride) { ride.date = st; ride.movingMs = d.movingMs || null; ride.elapsedMs = d.elapsedMs || null; pend(ride, false, ride.meters > 0); }
+  if (ride) { ride.date = st; ride.movingMs = d.movingMs || null; ride.elapsedMs = d.elapsedMs || null; pend(ride, false, true); }
   if (S.rec) closeHud();
   if (!ride) { toast(timerOnly ? 'Too short to save.' : "That was too short to save. You hadn't gone far enough for GPS to pick it up."); return go('ride'); }
   if (ride.meters > 0) await Store.put('rides', ride).catch(fail);
@@ -577,14 +584,15 @@ const A = {
   async rerate(b) { const r = { ...Store.get('rides', b.dataset.id), rating: +b.dataset.n }; Store.put('rides', r).catch(fail); S.routes = []; show(true); toast('Got it. Suggestions updated.'); },
   async again(b) { const r = Store.get('rides', b.dataset.id), pts = Engine.decodeLine(r.line), d = await Work('again', { line: r.line }).catch(() => null); S.route = d ? { ...d, name: r.name } : { ...r, id: null, cues: [{ d: 0, t: 'start', name: '', at: pts[0] }, { d: r.meters, t: 'finish', name: '', at: pts[pts.length - 1] }] }; go('route'); },
   edit(b) { pend(Store.get('rides', b.dataset.id), true); go('rate'); },
-  async del(b) { if (!sure(b)) return; const r = Store.get('rides', b.dataset.id); try { await Store.bin('rides', r); } catch (e) { return fail(e); } S.routes = []; go('log'); toast(BINNED, 'Undo', () => putBack(r.id)); }, unbin(b) { return putBack(b.dataset.id); },
+  del(b) { askDel(b.dataset.id, 1); }, del2(b) { askDel(b.dataset.id, 2); }, delno: askOff,
+  async del3(b) { askOff(); const r = Store.get('rides', b.dataset.id); if (!r) return; try { await Store.bin('rides', r); } catch (e) { return fail(e); } S.routes = []; go('log'); toast(BINNED, 'Undo', () => putBack(r.id)); }, unbin(b) { return putBack(b.dataset.id); },
   stars(b) { S.pending.rating = +b.dataset.n; pull(); document.querySelectorAll('.bigstars button').forEach((x, i) => { x.classList.toggle('on', i < S.pending.rating); x.setAttribute('aria-checked', i + 1 === S.pending.rating); }); $('#starw').textContent = STARS[S.pending.rating]; },
   tag(b) { const k = b.dataset.k, t = S.pending.tags, i = t.indexOf(k); i < 0 ? t.push(k) : t.splice(i, 1); b.setAttribute('aria-pressed', i < 0); pull(); },
   async keep() { pull(); const { editing, stored, ...r } = S.pending; if (!(r.meters > 100)) { toast('Add the miles first.'); const m = $('#f-mi'); if (m) m.focus(); return; }
     if (r.date > Date.now() + 9e5) { toast('That date is in the future.'); $('#f-date').focus(); return; } const v = r.movingMs ? r.meters / MI / (r.movingMs / 36e5) : 0; if (v > 40 && $('#f-h')) { toast(`${mi(r.meters)} miles in ${dur(r.movingMs)} is ${Math.round(v)} mph. Check the miles and time.`); ($('#f-mi') || $('#f-h')).focus(); return; }
     r.name = r.name || 'Ride'; try { await Store.put('rides', r); } catch (e) { return fail(e); } S.pending = null; Store.ls.set('pending', null); S.past = r.id; S.routes = []; go(editing ? 'past' : 'log'); toast(r.rating ? 'Saved. Your next loops will reflect it.' : 'Saved.'); },
-  async toss(b) { if (!sure(b)) return; pull(); const { editing, stored, ...r } = S.pending, blank = !(r.meters > 0 || r.movingMs); if (!blank) try { await Store.bin('rides', r); } catch (e) { return fail(e); }
-    S.pending = null; Store.ls.set('pending', null); S.routes = []; go('log'); toast(blank ? 'Not saved.' : BINNED, 'Undo', () => { if (!blank) return putBack(r.id, true); pend(r); go('rate'); }); },
+  async toss() { pull(); const { editing, stored, ...r } = S.pending, blank = !(r.meters > 0 || r.movingMs); if (!blank) try { await Store.bin('rides', r); } catch (e) { return fail(e); }
+    S.pending = null; Store.ls.set('pending', null); S.routes = []; go('log'); toast(blank ? 'Not added.' : 'Not added. You can put it back from the Log for 30 days.', 'Undo', () => { if (!blank) return putBack(r.id, true); pend(r); go('rate'); }); },
   unedit() { S.pending = null; Store.ls.set('pending', null); go('past'); },
   set(b) { setCfg({ [b.dataset.k]: b.dataset.v }); S.routes = []; show(true); }, goal(b) { setCfg({ goal: Math.max(0, Math.min(300, (cfg().goal || 0) + +b.dataset.n)) }); show(true); }, flipset(b) { setCfg({ [b.dataset.k]: !cfg()[b.dataset.k] }); S.routes = []; show(true); },
   unmark(b) { const m = Store.get('marks', b.dataset.id); Store.del('marks', m.id); S.routes = []; show(true); toast(`${m.name} is back to normal.`, 'Undo', () => { Store.put('marks', m); show(true); }); },
