@@ -2,7 +2,7 @@
    Inside Claude: the artifact's database, so the same log opens on any device. */
 const Store = (() => {
   const COLL = ['rides', 'saved', 'marks', 'settings'], KEY = 'lwh:', data = { rides: {}, saved: {}, marks: {}, settings: {} };
-  const live = {}; let db = null, idb = null, fn = () => {}, mode = 'local';
+  const live = {}; let db = null, idb = null, fn = () => {}, onerase = () => {}, mode = 'local';
   const ls = {
     get(k, d) { try { const v = localStorage.getItem(KEY + k); return v ? JSON.parse(v) : d; } catch { return d; } },
     set(k, v) { try { v == null ? localStorage.removeItem(KEY + k) : localStorage.setItem(KEY + k, JSON.stringify(v)); return true; } catch { return false; } }
@@ -49,6 +49,13 @@ const Store = (() => {
   async function del(c, id) {
     const was = data[c][id]; if (!was) return; const o = { ...data[c] }; delete o[id]; data[c] = o; fn(c);
     try { if (db) await one(c + '/' + id, () => db.doc(c + '/' + id).delete()); else if (idb) await tx('readwrite', s => s.delete(c + '/' + id)); else ls.set(c, o); } catch (e) { back(c, id, was); throw new Error("Couldn't delete that. Try again in a moment."); }
+    onerase(c + '/' + id);
   }
-  return { start, put, del, ls, get mode() { return mode; }, list: c => Object.values(data[c]), get: (c, id) => data[c][id], id: () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
+  /* a deleted ride is only marked `gone`, in one write, so there is never a moment when it's nowhere. After KEEP it goes for real. */
+  const KEEP = 30 * 864e5;
+  const bin = (c, doc) => put(c, { ...doc, gone: Date.now() }).catch(() => { throw new Error("Couldn't delete that. Try again in a moment."); });
+  const restore = (c, id) => { const { gone, ...d } = data[c][id]; return put(c, d); };
+  const binned = c => Object.values(data[c]).filter(d => d.gone).sort((a, b) => b.gone - a.gone);
+  const purge = async c => { for (const d of binned(c)) if (Date.now() - d.gone > KEEP) await del(c, d.id).catch(() => {}); };
+  return { start, put, del, bin, restore, binned, purge, ls, raw: c => Object.values(data[c]), has: (c, id) => id in data[c], set onerase(f) { onerase = f; }, get mode() { return mode; }, list: c => Object.values(data[c]).filter(d => !d.gone), get: (c, id) => { const d = data[c][id]; return d && !d.gone ? d : undefined; }, id: () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
 })();
