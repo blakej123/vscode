@@ -15,10 +15,15 @@ test('there are words for everything a ride can say', () => {
   for (const l of leads) { say(l); say(l + ' Turn around when it’s safe.'); } for (const s of ['You’re off the route.', 'You’re riding the route backwards.', 'Back on the route.', 'That’s the loop. Nice ride.']) say(s);
   for (let n = 1; n < 150; n += 7) for (let v = 2; v < 45; v += .3) say(`Mile ${n}. ${v.toFixed(1)} miles an hour.`); assert.equal(plan('Something new'), null);
 });
-test('any road name survives being put in a sentence', () => { for (const n of roads.names) if (n) for (const s of [`Turn left on ${n}`, `In 300 feet, bear right on ${n}, then turn left`, `Rerouting. In 1.2 miles, continue onto ${n}.`, `Stay on ${n} for 2 miles.`]) assert.equal(plan(s).find(k => k[0] === '@'), '@' + n, s); });
+test('any road name survives being put in a sentence', () => { for (const n of roads.names) if (n) for (const s of [`Turn left on ${n}`, `In 300 feet, bear right on ${n}, then turn left`, `Rerouting. In 1.2 miles, continue onto ${n}.`, `Stay on ${n} for 2 miles.`]) assert.equal(plan(s).find(k => k[0] === '@').replace(/\.$/, ''), '@' + n.replace(/\.$/, ''), s); });
+test('a name ending in a dot still finds its recording', async () => { const n = roads.names.find(x => /\.$/.test(x)), b = bank(async f => bytes(f)), k = plan(`Turn left on ${n}.`).find(k => k[0] === '@'), i = packs.findIndex(p => p.includes(n)), [, len] = head(i + '.bin').h['@' + n]; assert.equal((await b.clip(k)).byteLength, len); assert.equal((await b.clip('@' + n)).byteLength, len); });
 test('fetches only the packs it needs, once, and finds the names in them', async () => {
   const got = [], b = bank(async f => { got.push(f); return bytes(f); }); assert.equal(await b.want([packs[3][0], packs[3][1], packs[5][0], 'Nowhere Road']), 0); await b.want([packs[3][2]]); assert.deepEqual(got.sort(), ['3.bin', '5.bin', 'names.json']);
   assert.ok((await b.clip('@' + packs[3][0])).byteLength > 1200); assert.equal(await b.clip('@Nowhere Road'), null); assert.ok((await b.clip('turn left')).byteLength > 1200);
+});
+test('a name used in several towns comes with the file this ride needs most', async () => {
+  const n = packs.flat().find((x, i, a) => a.indexOf(x) !== i), at = packs.flatMap((p, i) => p.includes(n) ? [i] : []); assert.ok(at.length > 1);
+  for (const i of at) { const got = [], b = bank(async f => { got.push(f); return bytes(f); }), only = packs[i].filter(x => packs.every((p, j) => j === i || !p.includes(x))); assert.ok(only.length > 1); await b.want([n, ...only]); assert.ok((await b.clip('@' + n)).byteLength > 1200); assert.deepEqual(got.sort(), [i + '.bin', 'names.json']); }
 });
 test('leaves out a road name it does not have, and still makes a sentence', async () => {
   const said = []; const go = t => { said.length = 0; return join(plan(t), async k => k[0] === '@' ? null : k, async k => { said.push(k); return Float32Array.of(0, 0, .5, .5, 0); }, 100).then(x => x.length); };

@@ -115,17 +115,18 @@ def write(file, keys, work):
     h = json.dumps(head, ensure_ascii=False, separators=(',', ':')).encode()
     with open(os.path.join(OUT, file), 'wb') as f: f.write(struct.pack('<I', len(h)) + h + b''.join(body))
 def pack(work, size=64):
-    """neighbouring roads go in the same file, so a ride needs only a few. Names found all over (Main Street) share their own."""
+    """neighbouring roads go in the same file, so a ride needs only a few. A name used in two or three towns goes in the file for each,
+    and names found all over (Main Street) share their own."""
     r = json.load(open(os.path.join(HERE, 'data/roads.json'))); spots = collections.defaultdict(list)
     for e in r['edges']:
         n, q = r['names'][e[6]] if e[6] else '', r['nodes'][e[0]]
         if n and not any(abs(q[0] - a[0]) * 111 + abs(q[1] - a[1]) * 84 < 4 for a in spots[n]): spots[n].append(q)
-    allnames = names(); common = sorted((n for n in allnames if len(spots[n]) > 3), key=lambda n: -len(spots[n])); rest = [n for n in allnames if len(spots[n]) <= 3]; packs = [common[i:i + size] for i in range(0, len(common), size)]
-    def split(a):
-        if len(a) <= size: packs.append(sorted(a)); return
-        p = [spots[n][0] if spots[n] else [0, 0] for n in a]; ax = 0 if (max(q[0] for q in p) - min(q[0] for q in p)) * 111 > (max(q[1] for q in p) - min(q[1] for q in p)) * 84 else 1
-        o = [n for _, n in sorted(zip([q[ax] for q in p], a))]; half = max(1, round(len(o) / size / 2)) * size if len(o) > 2 * size else len(o) // 2; split(o[:half]); split(o[half:])
-    split(rest); os.makedirs(OUT, exist_ok=True)
+    allnames = names(); common = sorted((n for n in allnames if len(spots[n]) > 3), key=lambda n: -len(spots[n])); packs = [common[i:i + size] for i in range(0, len(common), size)]
+    def split(a):   # halve the map across its longer side until each piece holds few enough names
+        if len({n for _, n in a}) <= size: packs.append(sorted({n for _, n in a})); return
+        ys, xs = [p[0] * 111 for p, _ in a], [p[1] * 84 for p, _ in a]; ax = 0 if max(ys) - min(ys) > max(xs) - min(xs) else 1
+        a = sorted(a, key=lambda q: (q[0][ax], q[1])); split(a[:len(a) // 2]); split(a[len(a) // 2:])
+    split([(p, n) for n in allnames if len(spots[n]) <= 3 for p in spots[n] or [[0, 0]]]); os.makedirs(OUT, exist_ok=True)
     for f in os.listdir(OUT):
         if re.fullmatch(r'(core|\d+)\.bin', f): os.remove(os.path.join(OUT, f))
     write('core.bin', [k for k, *_ in jobs()[0]], work)

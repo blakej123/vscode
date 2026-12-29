@@ -28,16 +28,18 @@ function plan(text) {
 /* Road names come in packs of neighbours. `load(file)` gives a file's bytes. */
 function bank(load) {
   const open = new Map(); let where = null, ver = '';
-  const names = () => where || (where = load('names.json').then(b => { const j = JSON.parse(new TextDecoder().decode(b)), w = new Map(); ver = j.v; j.packs.forEach((p, i) => p.forEach(n => w.set(n, i))); return w; }).catch(e => { where = null; throw e; }));
+  const names = () => where || (where = load('names.json').then(b => { const j = JSON.parse(new TextDecoder().decode(b)), w = new Map(); ver = j.v; j.packs.forEach((p, i) => p.forEach(n => w.has(n) ? w.get(n).push(i) : w.set(n, [i]))); return w; }).catch(e => { where = null; throw e; }));
   const pack = f => { let p = open.get(f); if (!p) { open.set(f, p = load(f, ver).then(b => { const n = new DataView(b).getUint32(0, true); return { b, at: 4 + n, head: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) }; })); p.catch(() => open.delete(f)); } return p; };
   const cut = (p, k) => { const h = Object.hasOwn(p.head, k) && p.head[k]; return h ? p.b.slice(p.at + h[0], p.at + h[0] + h[1]) : null; };
   const B = { names, ready: () => Promise.all([pack('core.bin'), names()]) };
   B.clip = async k => {
-    if (k[0] !== '@') return cut(await pack('core.bin'), k); const w = await names(), n = k.slice(1), real = w.has(n) ? n : n + '.', i = w.get(real); if (i === undefined) return null;
+    if (k[0] !== '@') return cut(await pack('core.bin'), k); const w = await names(), n = k.slice(1), real = w.has(n) ? n : n + '.', at = w.get(real); if (!at) return null; const isOpen = i => open.has(i + '.bin'), i = at.find(isOpen) ?? at[0];
     return Promise.race([pack(i + '.bin').then(p => cut(p, '@' + real), () => null), new Promise(r => setTimeout(r, 900, null))]);   // no signal and not on the phone: the turn goes out without the name
   };
   /* bring these roads' packs onto the phone, a few at a time. Returns how many couldn't be had. */
-  B.want = async list => { const w = await names(), q = [...new Set(list.map(n => w.get(n)).filter(i => i !== undefined))]; let bad = 0; await Promise.all([1, 2, 3].map(async () => { while (q.length) try { await pack(q.shift() + '.bin'); } catch { bad++; } })); return bad; };
+  B.want = async list => { const w = await names(), need = new Set(list.filter(n => w.has(n))), q = [], worth = new Map(); for (const n of need) for (const i of w.get(n)) worth.set(i, (worth.get(i) || 0) + 1);
+    for (const n of need) { const at = w.get(n); if (!at.some(i => q.includes(i))) q.push(at.reduce((a, b) => worth.get(b) > worth.get(a) ? b : a)); }   // a name in several files: take the file with the most names this ride needs
+    let bad = 0; await Promise.all([1, 2, 3].map(async () => { while (q.length) try { await pack(q.shift() + '.bin'); } catch { bad++; } })); return bad; };
   return B;
 }
 /* clips -> one stretch of sound. A name that isn't on the phone is left out, and the words before it end the sentence. */
