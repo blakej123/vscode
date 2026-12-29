@@ -23,7 +23,7 @@ Open http://localhost:8000. Live GPS on a phone needs HTTPS, so host the folder 
 | `stats.js` | Everything on the Stats and Log tabs (periods, history, records), mile splits, bests, local segments, GPX/TCX/FIT and Apple Health import, GPX and FIT export, sunset |
 | `store.js` | Saves to the phone, or to the artifact database when opened inside Claude |
 | `cloud.js`, `firestore.rules` | The online copy, and the rule that keeps each person to their own |
-| `voice.js`, `vendor/pico/` | The app's own voice for iPhones |
+| `voice.js`, `voice/` | The app's own voice: recorded phrases and road names, joined on the phone |
 | `app.js`, `app.css` | Interface |
 
 **Learning.** Each ride is scored on seven traits (quiet, water, green, car-free, climbing, flow, new roads). Star ratings and tags update a small Bayesian regression, and the result changes both how loops are routed and how they are ranked. Roads can also be marked as a favorite or one to avoid: tap the heart on the map, then a road (stored as `love` and `avoid`).
@@ -38,7 +38,9 @@ Open http://localhost:8000. Live GPS on a phone needs HTTPS, so host the folder 
 
 **Stops.** Time stopped or paused counts toward total time and is shown on its own. Average speed and mile splits use moving time only.
 
-**Voice.** Turns are spoken ahead of the turn and again at it. Safari's own speech stops music and audiobooks and doesn't hand the sound back, so on iPhones the app makes the speech itself (SVOX Pico, offline) and plays it as `transient` audio, which mixes with other apps. Safari gives web pages no way to turn the other app down meanwhile. Other browsers, and iPhones with "Talk over music and audiobooks" off, use the phone's voice. The app has to be open with the screen on; a locked phone stops both speech and GPS. Phones suspend web pages when locked, so Pocket mode stands in for locking: a black screen that ignores touches while the app stays in front. Tracking with the phone truly locked would need a native app.
+**Voice.** Turns are spoken ahead of the turn and again at it. Everything the app can say was recorded once with Kokoro, a neural voice too heavy to run on a phone during a ride: about 1,000 set phrases (`voice/core.bin`, installed with the app) and every road name on the map, in packs of neighbouring roads. `voice.js` turns a sentence into clips and joins them. Names near home are fetched after the app opens, and names on and around a route when the ride starts; they stay on the phone. A name that isn't there yet is left out: "In 500 feet, turn left." A new kind of sentence needs a new recording, or it falls back to the phone's voice; `test/voice.test.js` catches that.
+
+**Music.** Safari's own speech stops music and audiobooks and doesn't hand the sound back, so on iPhones the clips play as `transient` audio, which mixes with other apps. Safari gives web pages no way to turn the other app down meanwhile. iPhones with "Talk over music and audiobooks" off, or too old to mix, use the phone's voice. The app has to be open with the screen on; a locked phone stops both speech and GPS. Phones suspend web pages when locked, so Pocket mode stands in for locking: a black screen that ignores touches while the app stays in front. Tracking with the phone truly locked would need a native app.
 
 **Saving.** A ride goes into the log the moment it ends, with nothing to press. Stars, tags and notes added on the next screen save themselves. With little or no GPS the time is kept and the miles can be typed in later. Only a start-and-stop under two minutes that covered less than about 1,000 feet is dropped. 
 
@@ -75,6 +77,10 @@ Merge to `main`; GitHub Pages serves it. Change `V` in `sw.js` every time, or ph
 
 `tools/build_data.py` turns Overture Maps extracts (transportation, base, places, divisions) and a stitched AWS Terrarium elevation grid into `data/roads.json` and `data/map.json`. Then run `node tools/build_segments.js`. To move the app to another area, change the bounding box at the top of the script (and `BOX` in `map.js`).
 
+## Recording the voice
+
+`tools/build_voice.py` records the phrases and names, then packs them; how to set it up is at the top of the file. It takes about two hours, skips anything already in its work folder, and needs running again after `data/roads.json` changes. The `SAY` list holds local names the dictionary gets wrong.
+
 ## Data and licences
 
-Roads, paths and land from © OpenStreetMap contributors (ODbL) through Overture Maps. Elevation from AWS Terrain Tiles (USGS and others). Leaflet (BSD-2). Overpass typeface (OFL). SVOX Pico voice (Apache 2.0, see `vendor/pico/NOTICE`), built for the web by the Echogarden project.
+Roads, paths and land from © OpenStreetMap contributors (ODbL) through Overture Maps. Elevation from AWS Terrain Tiles (USGS and others). Leaflet (BSD-2). Overpass typeface (OFL). Voice recorded with Kokoro (Apache 2.0, see `voice/NOTICE`).

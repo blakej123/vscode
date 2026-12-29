@@ -437,5 +437,5 @@ Recorder.resume = function (s, o = {}) {
   r._emit(); return r;
 };
 
-root.Recorder = Recorder; if (typeof module !== 'undefined' && module.exports) module.exports = Recorder;
+Recorder.phrase = phrase; Recorder.away = away; root.Recorder = Recorder; if (typeof module !== 'undefined' && module.exports) module.exports = Recorder;
 })(typeof self !== 'undefined' ? self : globalThis);
