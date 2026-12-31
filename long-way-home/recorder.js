@@ -16,7 +16,7 @@ const T = {
   accel: .8, blend: .5, maxSpeed: 25,                          // m/s², m/s
   gap: 12000, stale: 15000, rewatch: 25000,
   still: 1.0, stillWin: 12000, leave: 16,
-  saveEvery: 5000, pointEvery: 8,
+  saveEvery: 5000, pointEvery: 8, alarm: 60, alarmEvery: 300,   // seconds without a usable fix before he's told out loud, and how often again
 };
 
 function feet(m) { const f = m * 3.28084; return f >= 275 ? Math.round(f / 100) * 100 : Math.max(50, Math.round(f / 50) * 50); }
@@ -74,7 +74,7 @@ function Recorder(o = {}) {
   Object.assign(this, {
     status: 'idle', gps: 'none', startedAt: 0, pausedMs: 0, pausedAt: 0, meters: 0, moving: 0, max: 0, speed: 0,
     k: null, trusted: false, hist: [], raw: [], pts: [], t: [], splits: [], splitAt: 0, sp: [], rej: [], seenFix: false, savedAt: 0, saveOk: true,
-    stop: null, prevStop: null, lastFix: 0, lastAny: 0, every: 1000, hidden: false, why: null, brk: false,
+    stop: null, prevStop: null, lastFix: 0, lastAny: 0, every: 1000, hidden: false, why: null, brk: false, blind: 0, rough: false, warned: false,
   });
   this._route(o.route || null);
   this._vis = () => this._visible();
@@ -123,7 +123,9 @@ P._watch = function () {
 P._stopwatch = function (g) { this._gps(g); if (this.status === 'waiting' || this.status === 'autopaused') this.status = 'riding'; this.stop = null; this.speed = 0; this.lastTick = this.clock(); };
 P._geoErr = function (e) {
   if (!this._live() && this.status !== 'paused') return;
-  if (e && e.code === 1) { if (this.watch != null) this.geo.clearWatch(this.watch); this.watch = null; this._stopwatch('denied'); this._emit(); }
+  if (e && e.code === 1) { if (this.watch != null) this.geo.clearWatch(this.watch); this.watch = null;
+    if (!this.seenFix) this._stopwatch('denied'); else if (this.gps !== 'denied') { this._gps('denied'); this.speed = 0; this._alarm(); }   // a ride already under way stays a GPS ride, waiting for it to come back
+    this._emit(); }
   else if (!this.seenFix) this._gps('waiting');     // no signal yet: the watch keeps trying
 };
 P.pause = function () { if (!this._live()) return this; this._flushClock(); this.status = 'paused'; this.pausedAt = this.clock(); this.speed = 0; this.stop = null; this._unlock(); this._save(true); this._emit(); return this; };
@@ -149,7 +151,8 @@ P.finish = function () {
 P.discard = function () { this._close(); Recorder.clear(this.store); this.status = 'done'; this.result = null; this._emit(); };
 P.setVoice = function (on) { this.voice = !!on; };
 P._live = function () { return this.status === 'waiting' || this.status === 'riding' || this.status === 'autopaused'; };
-P._manual = function () { return this.gps === 'none' || this.gps === 'denied'; };
+P._manual = function () { return this.gps === 'none' || (this.gps === 'denied' && !this.seenFix); };
+P._alarm = function () { this.warned = true; this._say('Your ride isn’t being tracked. Check your phone.'); };
 
 /* ---------- clock, screen, battery ---------- */
 P._elapsed = function () {
@@ -162,7 +165,8 @@ P._tick = function () {
   if (this._live()) {
     if (now - this.lastTick > 8000 && !this.why) this.why = 'background';       // timers were frozen
     this._flushClock();
-    if (!this._manual()) {
+    if (!this._manual() && this.gps !== 'denied') {
+      this.blind++; if (this.stop ? this.blind === T.alarmEvery : this.blind % T.alarmEvery === T.alarm) this._alarm();   // stopped is often indoors, so be slower to speak up
       const quiet = now - Math.max(this.lastAny, this.fixWait || 0);
       if (this.seenFix && quiet > T.gap && this.gps !== 'lost') { this._gps('lost'); this.speed = 0; }
       if (quiet > T.rewatch && now - this.watchAt > T.rewatch) this._watch();    // iOS sometimes drops the watch
@@ -193,8 +197,9 @@ P._fix = function (g) {
   if (now - ts > T.stale || ts < (this.dead || this.startedAt) - 2000 || (this.lastFix && ts <= this.lastFix)) return;   // cached or repeated
   if (this.gps === 'denied' || this.gps === 'none') this._gps('waiting');
   this.lastAny = now; const acc = c.accuracy > 0 ? c.accuracy : 20;
+  this.rough = acc > 1000;                          // Precise Location is off, or only a cell tower so far
   if (acc > T.maxAcc || (!this.seenFix && acc > T.firstAcc && now - this.startedAt < T.firstWait)) { this._gps(this.seenFix || acc <= T.maxAcc * 4 ? 'weak' : 'waiting'); this._emit(); return; }
-  this._gps(acc > 30 ? 'weak' : 'ok'); this.freshFix = true;
+  this._gps(acc > 30 ? 'weak' : 'ok'); this.freshFix = true; this.blind = 0; this.rough = false; if (this.warned) { this.warned = false; this._say('Tracking again.'); }
   const dop = c.speed != null && isFinite(c.speed) && c.speed >= 0 ? c.speed : null; if (dop > 1.5) this.trusted = true;
   const f = { p, t: ts, acc, dop: this.trusted ? dop : null, hd: c.heading != null && isFinite(c.heading) ? c.heading : null };
 
@@ -399,10 +404,10 @@ P._gps = function (g) { if (this.gps === g) return; this.gps = g; this._event('g
 P._event = function (type, d) { try { this.onEvent({ type, ...d }); } catch (e) { if (root.console) console.error(e); } };
 P._say = function (s) { if (this.voice && this.speak) try { this.speak(s); } catch (e) { /* voice is a bonus */ } };
 P.state = function () {
-  const now = this.clock(), live = this.status === 'riding', mv = this.moving + (live && !this._manual() && this.lastFix && this.gps !== 'lost' ? clamp(now - this.lastFix, 0, 4000) : live && this._manual() ? Math.max(0, now - this.lastTick) : 0);
+  const now = this.clock(), live = this.status === 'riding', mv = this.moving + (live && !this._manual() && this.lastFix && this.gps !== 'lost' && this.gps !== 'denied' ? clamp(now - this.lastFix, 0, 4000) : live && this._manual() ? Math.max(0, now - this.lastTick) : 0);
   const k = this.k, avg = this.moving > 0 ? this.meters / (this.moving / 1000) : 0, a = this.status === 'done' ? [] : this._ahead().filter(x => x[0].t !== 'start'), on = this.tr && this.joinAt != null, left = on ? Math.max(0, this.end - this.u) : this.tr ? this.tr.L : null, l = this.raw[this.raw.length - 1];
   return {
-    status: this.status, gps: this.gps, meters: this.meters, movingMs: mv, elapsedMs: this._elapsed(), stoppedMs: Math.max(0, this._elapsed() - mv), stopMs: this.stop ? Math.max(0, now - this.stop.since) : this.status === 'paused' ? now - this.pausedAt : 0, mph: live ? this.speed * MPH : 0, avgMph: avg * MPH, maxMph: this.max * MPH,
+    status: this.status, gps: this.gps, seen: this.seenFix, blind: this.blind, rough: this.rough, meters: this.meters, movingMs: mv, elapsedMs: this._elapsed(), stoppedMs: Math.max(0, this._elapsed() - mv), stopMs: this.stop ? Math.max(0, now - this.stop.since) : this.status === 'paused' ? now - this.pausedAt : 0, mph: live ? this.speed * MPH : 0, avgMph: avg * MPH, maxMph: this.max * MPH,
     pos: k ? { lat: k.p[0], lon: k.p[1], acc: l ? l.acc : null, heading: Math.hypot(k.v[0], k.v[1]) > 1.5 ? (Math.atan2(k.v[0], k.v[1]) / R + 360) % 360 : null } : null,
     alongMeters: on ? (this.u > this.tr.L ? this.u - this.tr.L : this.u) : 0, remainingMeters: left, offRoute: this.off, offBy: this.offBy,
     next: a[0] ? { cue: a[0][0], inMeters: Math.max(0, a[0][1]) } : null, after: a[1] ? a[1][0] : null, splits: this.splits, etaMs: left == null ? null : left / clamp(this.moving > 120000 ? avg : 4.9, 1.5, 12) * 1000,

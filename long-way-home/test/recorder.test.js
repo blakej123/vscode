@@ -170,6 +170,17 @@ test('no geolocation: an honest stopwatch', () => {
   const ph = phone({ geo: false }), r = new Recorder(ph.opts()); r.start(); assert.equal(ph.state.gps, 'none'); assert.equal(ph.state.status, 'riding'); ph.tick(60); r.pause(); ph.tick(30); assert.equal(ph.state.status, 'paused'); r.resume(); ph.tick(40);
   const f = r.finish(); assert.equal(f.movingMs, 100000); assert.equal(f.elapsedMs, 130000); assert.equal(f.meters, 0); assert.equal(f.points.length, 0); assert.equal(f.avgMph, 0);
 });
+test('says out loud when a ride is not being tracked, and when it is again', () => {
+  const { w } = square(), ph = phone(), r = new Recorder(ph.opts()), told = () => ph.said.filter(s => /track/i.test(s)); r.start(); ph.tick(59); assert.deepEqual(told(), []); ph.tick(2); assert.deepEqual(told(), ['Your ride isn’t being tracked. Check your phone.']); assert.equal(ph.state.seen, false); assert.ok(ph.state.blind > 59);
+  ride(ph, w, { to: 300 }); assert.equal(told().at(-1), 'Tracking again.'); assert.equal(told().length, 2); assert.equal(ph.state.blind, 0); assert.equal(ph.state.seen, true); ph.tick(40); assert.equal(told().length, 2); r.finish();
+});
+test('a rough location never counts as tracking', () => {
+  const ph = phone(), r = new Recorder(ph.opts()); r.start(); for (let i = 0; i < 30; i++) { ph.tick(); ph.fix(O, 3000); } assert.equal(ph.state.rough, true); assert.equal(ph.state.seen, false); assert.equal(ph.state.blind, 30); assert.equal(ph.state.status, 'waiting');
+});
+test('location refused part-way keeps the ride, adds no made-up time, and carries on when allowed', () => {
+  const { w } = square(), ph = phone(), r = new Recorder(ph.opts()); r.start(); ride(ph, w, { to: 600 }); const m = ph.state.meters, mv = r.moving; ph.watch.err({ code: 1 }); assert.equal(ph.state.gps, 'denied'); assert.match(ph.said.at(-1), /isn’t being tracked/); ph.tick(100); assert.equal(ph.state.gps, 'denied'); assert.equal(ph.state.meters, m); assert.ok(Math.abs(r.moving - mv) < 5000); assert.equal(ph.state.mph, 0);
+  r._watch(); ph.tick(); ph.fix(w.at(620)); assert.equal(ph.state.gps, 'ok'); assert.equal(ph.said.at(-1), 'Tracking again.'); assert.ok(r.finish().meters >= m);
+});
 test('permission denied falls back to the stopwatch', () => {
   const ph = phone(), r = new Recorder(ph.opts()); r.start(); ph.tick(3); ph.watch.err({ code: 1 }); assert.equal(ph.state.gps, 'denied'); assert.equal(ph.state.status, 'riding'); ph.tick(60); assert.equal(r.finish().movingMs, 60000);
 });

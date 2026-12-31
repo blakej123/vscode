@@ -54,7 +54,7 @@ def core():
     for m in ['turn left', 'turn right', 'bear left', 'bear right', 'make a U-turn']: c[m.lower() + '.'] = m.capitalize().replace('u-turn', 'U-turn') + '.'; c[f'then {m.lower()}.'] = f'then {m}.'
     c.update({f'mile {n}.': f'Mile {n}.' for n in range(1, 151)}); c.update({f'{n / 10:.1f} miles an hour.': f'{n / 10:.1f} miles an hour.' for n in range(30, 401)})
     for s in ['Continue straight.', 'Head out.', 'Keep going', 'Arrive back at the finish.', 'Going the other way round.', 'Rerouting.', "You're off the route.", "You're riding the route backwards.", 'Back on the route.',
-              "That's the loop.", 'Nice ride.', "Turn around when it's safe.", 'Taking you home.', 'Back to your loop.', 'New route to your pin.', 'New route.']: c[s.lower()] = s
+              "That's the loop.", 'Nice ride.', "Turn around when it's safe.", 'Taking you home.', 'Back to your loop.', 'New route to your pin.', 'New route.', "Your ride isn't being tracked.", 'Check your phone.', 'Tracking again.']: c[s.lower()] = s
     return c
 # said before a road name, so cut out of a whole sentence: (sentence, where to look for the join, in hundredths of a second)
 JOIN = {'turn left': (42, 62), 'turn right': (46, 58), 'bear left': (46, 62), 'bear right': (46, 58), 'make a u-turn': (50, 58), 'continue': (50, 57), 'head out': (40, 46), 'stay': (35, 42)}

@@ -447,7 +447,8 @@ async function goTo(p) {
 const setCfg = x => Store.put('settings', { ...cfg(), ...x, id: 'main' }).catch(fail);
 
 /* ---------- live tracking ---------- */
-const recOpts = r => ({ route: r ? { line: r.line, cues: r.cues, meters: r.meters } : null, geo, storage: safeLS, clock: () => Date.now(), speak: say, reroutes: !!geo && cfg().reroute !== false, onUpdate: live, onEvent: ev });
+const gpsOn = () => !!geo && !S.timer;   // S.timer: he chose to ride with only a clock
+const recOpts = r => ({ route: r ? { line: r.line, cues: r.cues, meters: r.meters } : null, geo: gpsOn() ? geo : null, storage: safeLS, clock: () => Date.now(), speak: say, reroutes: gpsOn() && cfg().reroute !== false, onUpdate: live, onEvent: ev });
 const safeLS = { getItem: k => { try { return localStorage.getItem(k); } catch { return null; } }, setItem: (k, v) => localStorage.setItem(k, v), removeItem: k => { try { localStorage.removeItem(k); } catch {} } };
 /* two voices. On an iPhone the app's own, which plays over music and audiobooks; anywhere else, or if that one can't start, the phone's. */
 const voice = Voice.player({ load: (f, v) => Voice.fetchPack('voice/', f, v), system: (t, wait) => sysSay(t, wait) });
@@ -457,20 +458,23 @@ const learn = (r, h) => { if (own() && cfg().voice !== false && (r || h)) voice.
 const own = () => voice.can && (!voice.mixes || cfg().over !== false); function say(t) { const wait = /^Mile /.test(t); own() ? voice.say(t, wait) : sysSay(t, wait); }
 document.addEventListener('click', () => { if (S.rec && own()) voice.wake(); }, true);   // iOS only lets sound start from a tap, and a ride picked up after a restart hasn't had one
 let uttered; function sysSay(t, wait) { try { const u = uttered = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; u.rate = 1; u.volume = 1; if (!wait && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); speechSynthesis.resume(); speechSynthesis.speak(u); } catch {} }   // kept in `uttered` or Safari may drop it half way
-function begin(r) { if (S.rec) return; if (geo) if (own()) voice.wake(); else try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}   // not both: even an empty one stops his music
-  S.liveRoute = S.planned = r; S.planAt = 0; S.rr = null; S.pickN = 0; Store.ls.set('liveRoute', r && { ...r, edges: null }); S.rec = new Recorder(recOpts(r)); S.rec.setVoice(cfg().voice !== false); S.rec.start(); hudOpen(); if (geo && !('wakeLock' in navigator)) { S.warned = true; toast(AWAKE); } }
+function begin(r, timer) { if (S.rec) return; gateOff(); S.timer = !!timer; Store.ls.set('timer', S.timer); if (geo) if (own()) voice.wake(); else try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}   // not both: even an empty one stops his music
+  S.liveRoute = S.planned = r; S.planAt = 0; S.rr = null; S.pickN = 0; Store.ls.set('liveRoute', r && { ...r, edges: null }); S.rec = new Recorder(recOpts(r)); S.rec.setVoice(cfg().voice !== false); S.rec.start(); hudOpen(); if (gpsOn() && !('wakeLock' in navigator)) { S.warned = true; toast(AWAKE); } }
 function hudOpen() {
   voice.hold = true; learn(S.liveRoute); document.body.classList.add('riding'); if (location.hash !== '#riding') history.pushState(null, '', '#riding'); $('#hud').hidden = false; $('#pop').hidden = true; const r = S.liveRoute;
-  $('#hud').innerHTML = `<div class="cue" id="h-cue"></div><div class="dash"><p id="h-gps"></p><div class="gauges"><div><b id="h-mi">0.0</b><span>miles</span></div><div><b id="h-t">0:00</b><span>moving</span></div><div><b id="h-s">0</b><span id="h-sl">mph</span></div></div><dl class="tot"><div><dt>Total time</dt><dd id="h-tt">0:00</dd></div><div><dt>Stopped</dt><dd id="h-st">0:00</dd></div><div><dt>Average</dt><dd id="h-av">0.0</dd></div></dl><div class="ctl"><button data-act="mute" aria-label="Spoken directions" id="h-v">${ic(cfg().voice ? 'sound' : 'mute')}</button><button class="go" data-act="pause" id="h-p">${ic('pause')}Pause</button><button data-act="finish">Finish</button><button data-act="recenter" aria-label="Follow me">${ic('locate')}</button></div>${geo ? `<div class="two"><button class="plain" data-act="course">Change course</button><button class="plain" data-act="pocket">${ic('lock')}Pocket mode</button></div>` : ''}</div><div class="menu" id="h-menu" hidden></div>`;
-  S.lastP = null; S.zoomed = false; toastOff(); map.clearHeat(); map.showStops([]); map.showTrack([]); live(S.live || { status: 'waiting', gps: geo ? 'waiting' : 'none', meters: 0, movingMs: 0, mph: 0 }); layout(); setTimeout(() => { if (S.rec && S.zoomed) map.follow(true); }, 500);
-  if (r) map.showRoutes([{ id: 0, line: r.line, cues: r.cues, selected: true }], { fit: true }); else map.clearRoutes(); map.follow(!!geo);
+  $('#hud').innerHTML = `<div class="cue" id="h-cue"></div><div class="dash"><p id="h-gps"></p><div class="gauges"><div><b id="h-mi">–</b><span>miles</span></div><div><b id="h-t">0:00</b><span>moving</span></div><div><b id="h-s">–</b><span id="h-sl">mph</span></div></div><dl class="tot"><div><dt>Total time</dt><dd id="h-tt">0:00</dd></div><div><dt>Stopped</dt><dd id="h-st">0:00</dd></div><div><dt>Average</dt><dd id="h-av">–</dd></div></dl><div class="ctl"><button data-act="mute" aria-label="Spoken directions" id="h-v">${ic(cfg().voice ? 'sound' : 'mute')}</button><button class="go" data-act="pause" id="h-p">${ic('pause')}Pause</button><button data-act="finish">Finish</button><button data-act="recenter" aria-label="Follow me">${ic('locate')}</button></div>${gpsOn() ? `<div class="two"><button class="plain" data-act="course">Change course</button><button class="plain" data-act="pocket">${ic('lock')}Pocket mode</button></div>` : ''}</div><div class="menu" id="h-menu" hidden></div>`;
+  S.lastP = null; S.zoomed = false; toastOff(); map.clearHeat(); map.showStops([]); map.showTrack([]); live(S.live || { status: 'waiting', gps: gpsOn() ? 'waiting' : 'none', meters: 0, movingMs: 0, mph: 0 }); layout(); setTimeout(() => { if (S.rec && S.zoomed) map.follow(true); }, 500);
+  if (r) map.showRoutes([{ id: 0, line: r.line, cues: r.cues, selected: true }], { fit: true }); else map.clearRoutes(); map.follow(gpsOn());
 }
 function live(s) {
   const was = S.live; S.live = s; if ($('#hud').hidden) return; pocketShow(); const r = S.liveRoute, T = (id, v) => { const e = $('#' + id); if (e && e.textContent !== v) e.textContent = v; };
-  T('h-mi', mi(s.meters)); T('h-t', clockT(s.movingMs)); T('h-tt', clockT(s.elapsedMs || 0)); T('h-st', clockT(s.stoppedMs || 0)); T('h-av', (s.avgMph || 0).toFixed(1)); const paused = s.status === 'paused';
-  if (geo && s.gps !== 'none' && s.gps !== 'denied') { T('h-s', (s.mph || 0).toFixed(1)); T('h-sl', 'mph'); } else if (r) { T('h-s', mi(r.meters)); T('h-sl', 'route miles'); }
+  const on = gpsOn() && s.gps !== 'none', out = on && (s.gps === 'denied' || !s.seen || s.blind >= 12); if (S.gate && S.gate.riding && on && s.seen && !s.blind && s.gps !== 'denied') { gateOff(); toast('Tracking again.'); }   // `out`: nothing is being measured right now, so show dashes, never a zero that looks real
+  T('h-mi', s.seen ? mi(s.meters) : '–'); T('h-t', clockT(s.movingMs)); T('h-tt', clockT(s.elapsedMs || 0)); T('h-st', clockT(s.stoppedMs || 0)); T('h-av', s.seen ? (s.avgMph || 0).toFixed(1) : '–'); const paused = s.status === 'paused';
+  if (on) { T('h-s', out ? '–' : (s.mph || 0).toFixed(1)); T('h-sl', 'mph'); } else if (r) { T('h-s', mi(r.meters)); T('h-sl', 'route miles'); } else T('h-s', '–');
   if (!was || was.status !== s.status) $('#h-p').innerHTML = paused ? `${ic('play')}Resume` : `${ic('pause')}Pause`;
-  T('h-gps', { waiting: 'Finding GPS. Best with a clear view of the sky.', denied: "Location is off for this app, so this is just a timer. Turn it on in your phone's settings.", none: 'No GPS in this view, so this is a timer with the turn list. The phone version tracks you live.', weak: 'Weak GPS signal', lost: 'GPS signal lost. Still timing.' }[s.gps] || (s.status === 'autopaused' ? `Stopped ${clockT(s.stopMs || 0)}. Not counted in your average.` : paused ? `Paused ${clockT(s.stopMs || 0)}. Not counted in your average.` : s.remainingMeters != null && r ? `${mi(s.remainingMeters)} mi to go${s.etaMs ? ', back about ' + hm(Date.now() + s.etaMs) : ''}` : 'Tracking'));
+  const bad = !on || paused ? '' : s.gps === 'denied' ? 'Not tracking. Location is off.' : s.rough && s.blind >= 10 ? 'Not tracking. Your phone is only sharing a rough location.' : s.blind >= (!s.seen ? 20 : s.status === 'autopaused' ? 60 : 30) ? (s.seen ? 'GPS signal lost. Still timing.' : 'Not tracking yet. No GPS signal.') : '';
+  const hg = $('#h-gps'), key = bad || (on && !s.seen && !paused ? 'find' : ''); if (hg.dataset.k !== key) { hg.dataset.k = key; hg.className = bad ? 'bad' : key; hg.innerHTML = bad ? `<b>${bad}</b><button data-act="gpsfix">Fix it</button>` : ''; layout(); }
+  if (!bad) T('h-gps', (key && 'Finding you. If your phone asks, tap Allow.') || { none: S.timer ? 'Timer only. Speed and distance are off.' : 'No GPS in this view, so this is a timer with the turn list. The phone version tracks you live.', weak: 'Weak GPS signal', lost: 'GPS signal lost. Still timing.' }[paused ? '' : s.gps] || (s.status === 'autopaused' ? `Stopped ${clockT(s.stopMs || 0)}. Not counted in your average.` : paused ? `Paused ${clockT(s.stopMs || 0)}. Not counted in your average.` : s.remainingMeters != null && r ? `${mi(s.remainingMeters)} mi to go${s.etaMs ? ', back about ' + hm(Date.now() + s.etaMs) : ''}` : 'Tracking'));
   if (s.pos) { map.setPosition(s.pos); if (!S.zoomed) { S.zoomed = true; map.follow(true); } if (!S.lastP || Engine.dist(S.lastP, [s.pos.lat, s.pos.lon]) > 6) { S.lastP = [s.pos.lat, s.pos.lon]; if (s.status === 'riding') map.addTrack(S.lastP); } }
   const c = $('#h-cue'); let h = '';
   if (S.pinning) h = '<div class="stay pin"><p><b>Tap the map</b><span>Drop a pin where you want to go</span></p><button data-act="nopin">Cancel</button></div>';
@@ -484,7 +488,7 @@ function live(s) {
 const arrow = t => ic(t[0]).replace('class="ic"', `class="ic ${t[1]}"`), signFor = c => TURN[c.t] || TURN.straight;
 function cueHtml(r, s) {
   const total = r.cues[r.cues.length - 1].d || 1, bar = `<i class="along" style="--p:${Math.min(1, (s.alongMeters || 0) / total)}"></i>`;
-  if (!s.next && (!geo || s.gps === 'none' || s.gps === 'denied')) {
+  if (!s.next && (!gpsOn() || s.gps === 'none')) {
     S.step = S.step || 0; const c = r.cues[Math.min(S.step, r.cues.length - 1)], t = signFor(c);
     return `<div>${arrow(t)}<p><b>${t[2]}</b><span>${c.name ? esc(c.name) + ', ' : ''}mile ${(c.d / MI).toFixed(1)}</span></p></div><nav><button data-act="step" data-n="-1">Back</button><button data-act="step" data-n="1">Next turn</button></nav>`;
   }
@@ -507,10 +511,10 @@ async function reroute(e) {
   if (!replan(d, flip ? 'Going the other way round.' : 'Rerouting.', { text: flip ? 'Same loop, other way round.' : 'Rerouted back to your loop.', act: 'myway', label: 'Go my own way' }, r.name)) { say('You’re off the route.'); live(S.live); }
 }
 const doing = async f => { if (S.planning) return; S.planning = true; try { await f(); } finally { S.planning = false; } };
-function ev(e) { if (e.type === 'offroute' && geo && cfg().reroute !== false) reroute(e); if ((e.type === 'gap' || e.type === 'storage') && e.text) toast(e.text); if (geo && e.type === 'wakelock' && !e.on && !S.warned && document.visibilityState === 'visible') { S.warned = true; toast(AWAKE); } if ((e.type === 'offroute' || (e.type === 'cue' && e.stage === 'near')) && navigator.vibrate) navigator.vibrate(e.type === 'cue' ? 60 : [120, 80, 120]); }
+function ev(e) { if (e.type === 'gps' && e.gps === 'denied') setTimeout(refused, 0); if (e.type === 'offroute' && geo && cfg().reroute !== false) reroute(e); if ((e.type === 'gap' || e.type === 'storage') && e.text) toast(e.text); if (geo && e.type === 'wakelock' && !e.on && !S.warned && document.visibilityState === 'visible') { S.warned = true; toast(AWAKE); } if ((e.type === 'offroute' || (e.type === 'cue' && e.stage === 'near')) && navigator.vibrate) navigator.vibrate(e.type === 'cue' ? 60 : [120, 80, 120]); }
 const slow = (p, ms) => Promise.race([p, new Promise(ok => setTimeout(() => ok(null), ms))]);
 async function finish() {
-  const gps = S.live && S.live.gps, r = S.liveRoute, d = S.rec.finish(); await land(d, r, gps === 'none' || gps === 'denied');
+  const r = S.liveRoute, d = S.rec.finish(); gateOff(); await land(d, r, !gpsOn());
 }
 /* the ride is stored the moment it ends, with no button to press; naming, climbing and rating are added to it afterwards */
 async function land(d, r, timerOnly) {
@@ -529,6 +533,34 @@ async function land(d, r, timerOnly) {
   }
   go('rate');
 }
+/* ---- location refused, or no GPS ----
+   A ride must never look as if it's being tracked when it isn't. If location is refused at the start, the ride doesn't start: this page says so and how to fix it.
+   Safari remembers a No for as long as the page is open, so asking again means loading the app again. After two it says No by itself, for a day from the last try. */
+const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const STEPS = () => iPhone ? `<ol><li>Open <b>Settings</b>, then <b>Privacy &amp; Security</b>, then <b>Location Services</b>. Turn it on.</li><li>On that page tap <b>Safari Websites</b>. Choose <b>While Using the App</b> and turn on <b>Precise Location</b>.</li><li>Back in Settings, tap <b>Apps</b>, then <b>Safari</b>, then <b>Location</b>. Choose <b>Allow</b>.</li><li>Come back here and tap <b>Try again</b>.</li></ol><h2>Still off?</h2><p>After two No's an iPhone stops asking for a day. To clear that now: <b>Settings</b>, <b>General</b>, <b>Transfer or Reset iPhone</b>, <b>Reset</b>, <b>Reset Location &amp; Privacy</b>. Your other apps will ask for location again too.</p><p class="keep">Don't delete this app from your Home Screen. Rides that aren't uploaded would go with it.</p>` : `<ol><li>Turn on location in your phone or computer's settings.</li><li>In your browser, open this site's permissions and allow <b>Location</b>.</li><li>Come back here and tap <b>Try again</b>.</li></ol>`;
+const GATE = {
+  first: ["Your ride hasn't started", "Location was turned down, and without it there's no speed, distance or turn calls.", 'Ask me again', 'Then tap Start, and choose <b>Allow</b> when your phone asks.'],
+  again: ["Your ride hasn't started", 'Your phone is still saying no to location. This fixes it:', 'Try again', ''],
+  ready: ['Tap Start, then Allow', 'Your phone will ask to use your location. Choose <b>Allow</b>.', 'Start', ''],
+  mid: ["This ride isn't being tracked", "Location was turned down. What you've ridden so far is safe.", 'Ask me again', 'Choose <b>Allow</b> when your phone asks. The ride picks up where it was.'],
+  midagain: ["This ride isn't being tracked", "Your phone is still saying no to location. What you've ridden so far is safe.", 'Try again', ''],
+  quiet: ['No GPS signal', "If your phone is asking about location, tap <b>Allow</b>. Otherwise stand in the open, away from buildings and trees, and give it half a minute.", 'Restart GPS', 'Your ride is kept, and picks up where it was.'],
+  rough: ['Your phone is hiding exactly where you are', 'It only shares a rough area, which is no good for tracking a ride. Turn on <b>Precise Location</b>:', 'Try again', 'Your ride is kept, and picks up where it was.'],
+  here: ['Location is off', "The app can't see where you are.", 'Ask me again', 'Choose <b>Allow</b> when your phone asks.'],
+};
+function gate(k, r = null) {
+  const [h, p, b, n] = GATE[k], start = /first|again|ready/.test(k) && !/^mid/.test(k), open = /again|rough/.test(k); unpocket(); S.gate = { k, r, riding: /mid|quiet|rough/.test(k) }; const e = $('#gate');
+  e.innerHTML = `<div><span class="big">${ic('locate')}</span><h1 tabindex="-1">${h}</h1><p>${p}</p>${open ? STEPS() : ''}<button class="go wide" data-act="${k === 'ready' ? 'gatego' : 'gateask'}">${b}</button>${n ? `<p class="fine">${n}</p>` : ''}${open || k === 'ready' ? '' : `<details><summary>It doesn't ask, or it's still off</summary>${STEPS()}</details>`}<button class="plain" data-act="gatex">${S.gate.riding ? 'Back to the ride' : 'Not now'}</button>${start ? '<button class="plain" data-act="gatetimer">Use only a timer, with no speed or distance</button>' : ''}</div>`;
+  e.hidden = false; e.scrollTop = 0; toastOff(); e.querySelector('h1').focus({ preventScroll: true });
+}
+function gateOff() { S.gate = null; $('#gate').hidden = true; }
+/* the phone said no. Nothing measured yet: call the start off. Otherwise keep the ride and say it's not being tracked. */
+function refused() {
+  if (!S.rec || !S.live || S.live.gps !== 'denied') return; const r = S.liveRoute, again = Date.now() - (S.asked || 0) < 6e5;
+  if (!S.live.seen && !S.rec.pts.length && S.live.elapsedMs < 12e4) { S.rec.discard(); closeHud(); history.replaceState(null, '', '#' + (S.view || 'ride')); show(); return gate(again ? 'again' : 'first', r); }
+  gate(again ? 'midagain' : 'mid', r);
+}
+function askAgain() { const g = S.gate || {}; if (S.rec) S.rec._save(true); Store.ls.set('retry', { at: Date.now(), k: g.k, r: g.r && { ...g.r, edges: null } }); location.reload(); }
 /* A locked phone suspends every web app, GPS and voice with it. So instead of locking: a black screen that ignores touches while everything keeps running. */
 const AWAKE = 'This phone may lock itself, and that stops GPS. Set Auto-Lock to Never for the ride.';
 function pocket() {
@@ -540,7 +572,7 @@ function pocket() {
   wake(); pocketShow(); u.focus({ preventScroll: true });
 }
 function unpocket() { const e = $('#pocket'); if (e) e.remove(); document.body.classList.remove('pocketed'); }
-function pocketShow() { if (!$('#pocket')) return; const s = S.live || {}, st = s.status; $('#k-n').textContent = `${mi(s.meters || 0)} mi`; $('#k-s').textContent = s.gps === 'lost' || s.gps === 'denied' ? 'No GPS right now' : st === 'autopaused' ? 'Stopped' : st === 'paused' ? 'Paused' : clockT(s.movingMs || 0); }
+function pocketShow() { if (!$('#pocket')) return; const s = S.live || {}, st = s.status; $('#k-n').textContent = `${mi(s.meters || 0)} mi`; $('#k-s').textContent = gpsOn() && (s.gps === 'lost' || s.gps === 'denied' || !s.seen || s.blind >= 30) ? 'Not tracking. No GPS' : st === 'autopaused' ? 'Stopped' : st === 'paused' ? 'Paused' : clockT(s.movingMs || 0); }
 function closeHud() { unpocket(); voice.rest(); S.rec = null; S.rr = null; S.pinning = false; S.planned = null; map.setPin(S.via); S.live = null; S.step = 0; S.lastP = null; Store.ls.set('liveRoute', null); $('#hud').hidden = true; document.body.classList.remove('riding'); map.follow(false); map.setPosition(null); map.showTrack([]); setTimeout(layout, 30); }
 
 /* ---------- files ---------- */
@@ -585,6 +617,8 @@ const A = {
   card(b, e) { if (!e.target.closest('button')) { const i = +b.dataset.i; if (i === S.sel) A.open(b); else pickCard(i, true); } },
   open(b) { S.sel = +b.dataset.i; S.route = S.routes[S.sel]; go('route'); },
   start(b) { begin(cur(b.dataset.i)); }, free() { begin(null); },
+  gateask() { askAgain(); }, gatego() { begin(S.gate.r); }, gatex() { gateOff(); }, gatetimer() { begin(S.gate.r, true); },
+  gpsfix() { const s = S.live || {}; gate(s.gps === 'denied' ? (Date.now() - (S.asked || 0) < 6e5 ? 'midagain' : 'mid') : s.rough ? 'rough' : 'quiet', S.liveRoute); },
   saved(b) { S.route = Store.get('saved', b.dataset.id); go('route'); },
   async save() { const r = S.route; if (r.id && Store.get('saved', r.id)) { const o = Store.get('saved', r.id); await Store.del('saved', r.id); r.id = null; toast('Removed from saved loops.', 'Undo', () => { r.id = o.id; Store.put('saved', o); show(); }); } else { r.id = Store.id(); const { edges, set, ...k } = r; Store.put('saved', { ...k, at: Date.now() }).catch(fail); toast('Saved. Find it at the bottom of the Ride tab.'); } show(); },
   async flip() { const r = S.route, d = await Work('reverse', { arcs: r.arcs }); if (!d) return toast("One-way streets mean it can't be reversed."); S.route = { ...d, name: r.name, stop: r.stop, role: r.role }; if (S.routes[S.sel] === r) S.routes[S.sel] = S.route; show(); toast('Now going the other way round.'); },
@@ -657,7 +691,7 @@ async function ridePin(p) {
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && A[b.dataset.act]) { if (b.tagName === 'BUTTON') e.stopPropagation(); Promise.resolve(A[b.dataset.act](b, e)).catch(x => { console.error(x); toast('Something went wrong there. Try again.'); }); } });
 document.addEventListener('input', e => { if (e.target.id === 'aq') { S.aq = e.target.value; $('#ahits').innerHTML = areaRows(); } else if (e.target.id === 'miles') { S.miles = +e.target.value; S.fit = false; times(); keepUI(); S.seen = []; find(); } else if (/^f-/.test(e.target.id)) pull(); });
-function whereami() { return new Promise(ok => { if (!geo) return ok(null); geo.getCurrentPosition(p => ok({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }), () => { toast("Couldn't get your location. Check it's allowed for this app."); ok(null); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }); }); }
+function whereami() { return new Promise(ok => { if (!geo) return ok(null); geo.getCurrentPosition(p => ok({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }), e => { if (e && e.code === 1 && !S.rec) gate('here'); else toast("Couldn't get your location. Try again outside."); ok(null); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }); }); }
 function drawStops(only) { if (!map) return; if (S.stops) map.showStops(roadsRaw.stops.map(s => ({ kind: s[0], name: s[1], lat: s[2], lon: s[3] }))); else map.showStops(only || []); }
 const showMarks = () => map && S.markLines && map.setMarks(S.markLines);
 
@@ -698,10 +732,11 @@ const changed = c => { if (canCloud()) cloud.poke(); if (!S.ready) return; map.s
     await sync(); S.ready = true; map.setHome(cfg().home || null); if (geo) $('#t-locate').hidden = false;
     if (!S.miles) { const n = Stats.nextStep(rides(), Date.now()); S.miles = Math.round(n.miles || n.meters / MI) || 8; }
     if (st === 'local' && self.claude) toast('Sign in to Claude to keep rides everywhere. For now they stay in this browser.');
+    const re = Store.ls.get('retry', null); Store.ls.set('retry', null); if (re && Date.now() - re.at < 6e5) S.asked = Date.now(); S.timer = !!Store.ls.get('timer', false);
     const old = Recorder.recover(safeLS);
     if (old) { S.liveRoute = Store.ls.get('liveRoute', null); if (Date.now() - (old.savedAt || old.startedAt) > 2 * 36e5) { Recorder.clear(safeLS); S.liveRoute = null; Store.ls.set('liveRoute', null); await land({ startedAt: old.startedAt, points: old.points, t: old.t, meters: old.meters, movingMs: old.movingMs, elapsedMs: null, splits: old.splits, completed: 0 }, null, false); toast('This ride was still open from last time, so it ended where you left off.'); } else { S.rec = Recorder.resume(old, recOpts(S.liveRoute)); S.rec.setVoice(cfg().voice !== false); S.live = null; hudOpen(); map.showTrack((old.points || []).map(p => [p[0], p[1]])); toast('Picked up the ride you had going.'); } }
     if (!cfg().home && !location.hash && !rides().length && !self.claude) history.replaceState(null, '', '#welcome'); if (S.pending && !S.rec && !location.hash) history.replaceState(null, '', '#rate');
-    show(); document.body.classList.add('ready'); cloudGo(); setTimeout(() => learn(null, cfg().home), 5000);
+    show(); document.body.classList.add('ready'); if (S.asked && !S.rec && /first|again|ready/.test(re.k)) gate('ready', re.r); cloudGo(); setTimeout(() => learn(null, cfg().home), 5000);
   } catch (e) { console.error(e); $('#view').innerHTML = `<div class="boot"><h1>The map didn't load</h1><p>Check the connection and try again.</p><button class="go" onclick="location.reload()">Try again</button></div>`; }
   if (!self.claude && 'serviceWorker' in navigator && location.protocol === 'https:') updates();
 })();
