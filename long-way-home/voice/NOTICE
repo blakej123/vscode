@@ -1,0 +1,4 @@
+The recordings in this folder were made with Kokoro-82M v1.0 (voice "af_heart") by hexgrad, https://huggingface.co/hexgrad/Kokoro-82M,
+licensed under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The model itself is not included.
+Words were turned into sounds with misaki (Apache 2.0). Road names are from OpenStreetMap contributors (ODbL).
+It is a computer voice, not a recording of a person. tools/build_voice.py makes these files.
