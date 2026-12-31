@@ -6,7 +6,7 @@
 (function (root) {
 'use strict';
 const KEEP = 'lwh-voice';                          // where road names are kept on the phone. sw.js must leave it alone
-const FIXED = ['Going the other way round.', 'Rerouting.', "You're off the route.", "You're riding the route backwards.", 'Back on the route.', "That's the loop.", 'Nice ride.', "Turn around when it's safe.", 'Taking you home.', 'Back to your loop.', 'New route to your pin.', 'New route.'];
+const FIXED = ['Going the other way round.', 'Rerouting.', "You're off the route.", "You're riding the route backwards.", 'Back on the route.', "That's the loop.", 'Nice ride.', "Turn around when it's safe.", 'Taking you home.', 'Back to your loop.', 'New route to your pin.', 'New route.', "Your ride isn't being tracked.", 'Check your phone.', 'Tracking again.'];
 const ALONE = { 'turn left': 'turn left.', 'turn right': 'turn right.', 'bear left': 'bear left.', 'bear right': 'bear right.', 'make a u-turn': 'make a u-turn.', continue: 'continue straight.', 'head out': 'head out.', stay: 'keep going' };
 const far = v => v < .32 ? 'a quarter mile' : v < .42 ? 'four tenths of a mile' : v < .6 ? 'half a mile' : v < .88 ? 'three quarters of a mile' : v < 1.13 ? '1 mile' : `${v.toFixed(v < 10 ? 1 : 0).replace(/\.0$/, '')} miles`;
 
